@@ -54,6 +54,7 @@ export const parseResponseJson = (json, encrypt = true) => {
 
   return {
     source_id: json.id,
+    author: json.editor,
     print_date: json.print_date,
     categories,
   };
@@ -67,6 +68,7 @@ export const formatPuzzles = (puzzles, categories, cards) => {
     id: puzzle.id,
     printDate: puzzle.print_date,
     sourceId: puzzle.source_id,
+    author: puzzle.author,
 
     categories: indexedCategories.get(puzzle.id).map((category) => ({
       id: category.id,

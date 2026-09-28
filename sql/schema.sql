@@ -2,10 +2,12 @@ CREATE TABLE IF NOT EXISTS puzzles (
     id INTEGER PRIMARY KEY,
     print_date TEXT UNIQUE NOT NULL,
     source_id INTEGER UNIQUE,
-    difficulty INTEGER
+    difficulty INTEGER,
+    author TEXT
 ) STRICT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS puzzles_by_print_date ON puzzles (print_date);
+CREATE UNIQUE INDEX IF NOT EXISTS puzzles_by_author ON puzzles (author);
 
 CREATE TABLE IF NOT EXISTS categories (
     id INTEGER PRIMARY KEY,

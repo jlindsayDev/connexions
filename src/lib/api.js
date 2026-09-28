@@ -68,10 +68,11 @@ export const insertPuzzles = async (db, puzzles) => {
   const d1Puzzles = await bulkInsert(
     db,
     "puzzles",
-    ["print_date", "source_id"],
-    puzzles.map(({ print_date, source_id }) => [
+    ["print_date", "source_id", "author"],
+    puzzles.map(({ print_date, source_id, author }) => [
       print_date,
       Number.parseInt(source_id, 10),
+      author,
     ]),
   );
 
