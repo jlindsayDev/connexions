@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS puzzles (
 ) STRICT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS puzzles_by_print_date ON puzzles (print_date);
-CREATE UNIQUE INDEX IF NOT EXISTS puzzles_by_author ON puzzles (author);
+CREATE INDEX IF NOT EXISTS puzzles_by_author ON puzzles (author);
 
 CREATE TABLE IF NOT EXISTS categories (
     id INTEGER PRIMARY KEY,
