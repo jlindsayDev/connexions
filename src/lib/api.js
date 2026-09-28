@@ -12,7 +12,7 @@ export const fetchPuzzleFromSource = async (dateStr) => {
   const url = `${fromBase64(ENCODED_URL)}${dateStr}.json`;
   const response = await fetch(url);
   console.info(`HTTP GET [${response.status}] ${url}`);
-  return await response.json();
+  return parseResponseJson(await response.json(), false);
 };
 
 export const fetchOrInsertPuzzle = async (db, dateStr) => {
@@ -20,8 +20,8 @@ export const fetchOrInsertPuzzle = async (db, dateStr) => {
   const puzzles = (await db.prepare(query).bind(dateStr).run()).results;
 
   if (!puzzles.length) {
-    const responseJson = await fetchPuzzleFromSource(dateStr);
-    return await insertPuzzles(db, [parseResponseJson(responseJson, false)]);
+    const puzzle = await fetchPuzzleFromSource(dateStr);
+    return await insertPuzzles(db, [puzzle]);
   }
 
   query = "SELECT * FROM categories WHERE puzzle_id = ?";
@@ -33,19 +33,7 @@ export const fetchOrInsertPuzzle = async (db, dateStr) => {
   return formatPuzzles(puzzles, categories, cards);
 };
 
-export const fetchPuzzlesFromSource = async (startDateStr, numDays) => {
-  const startDate = new Date(startDateStr);
-
-  const puzzles = [];
-  for (let i = 0; i < numDays; ++i) {
-    const dateStr = getNextDate(startDate, i).toISOString().slice(0, 10);
-    const responseJson = await fetchPuzzleFromSource(dateStr);
-    puzzles.push(responseJson);
-  }
-  return puzzles;
-};
-
-async function* puzzleIterator(startDate) {
+export async function* puzzleIterator(startDate) {
   for (let date = startDate; ; date = getNextDate(date)) {
     const dateStr = date.toISOString().slice(0, 10);
     try {
@@ -54,13 +42,6 @@ async function* puzzleIterator(startDate) {
       process.stderr.write(`Error occurred fetching date ${dateStr}`, err);
       return;
     }
-  }
-}
-
-export function* batchedIterator(startDate, batchSize = 10) {
-  const iter = puzzleIterator(startDate);
-  while (true) {
-    yield iter.take(batchSize);
   }
 }
 
