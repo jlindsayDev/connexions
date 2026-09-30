@@ -11,5 +11,8 @@ export const requestNotifications = async (e) => {
 
 export const fetchFreshPuzzle = async (date) => {
   const response = await fetch(`/puzzles/${date}`);
+  if (!response.ok) {
+    throw new Error(`No such puzzle. Response status: ${response.status}`);
+  }
   return await response.json();
 };
