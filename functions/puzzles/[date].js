@@ -14,8 +14,20 @@ export const onRequestOptions = async (_context) => {
 
 export const onRequestGet = async (context) => {
   const { date } = context.params;
-  const puzzleResponse = await fetchOrInsertPuzzle(context.env.DB, date);
-  const response = Response.json(puzzleResponse[0]);
+
+  let response;
+  try {
+    const puzzleResponse = await fetchOrInsertPuzzle(context.env.DB, date);
+    response = Response.json(puzzleResponse[0]);
+  } catch (e) {
+    response = Response.json(
+      {
+        message: `Failed to get date ${date}`,
+        error: e.message,
+      },
+      { status: 400 },
+    );
+  }
   response.headers.set("Access-Control-Allow-Origin", "*");
   response.headers.set("Access-Control-Max-Age", "86400");
   return response;
