@@ -12,7 +12,7 @@ export const fetchPuzzleFromSource = async (dateStr) => {
   const url = `${fromBase64(ENCODED_URL)}${dateStr}.json`;
   const response = await fetch(url);
   console.info(`HTTP GET [${response.status}] ${url}`);
-  if (!response.success) {
+  if (!response.ok) {
     throw new Error(`No such puzzle. Response status: ${response.status}`);
   }
   return parseResponseJson(await response.json(), false);
