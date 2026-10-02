@@ -33,7 +33,7 @@ const puzzleCss = `
   }
 
   input[type="checkbox"] {
-    appearance: none;
+    display: none;
   }
 
   label {
