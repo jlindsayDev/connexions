@@ -95,26 +95,22 @@ export class Puzzle extends HTMLElement {
       <style>${puzzleCss}</style>
       <div id="puzzleContainer">
         <span id="date"></span>
-        <section id="categories"></section>
+        <div id="categories"></div>
         <form id="form">
-          <section id="cards"></section>
-          <input id="submit" type="submit" value="GUESS"/>
-          <input id="reset" type="reset" value="RESET"/>
+          <div id="cards"></div>
+          <div role="group" id="controls">
+            <input id="submit" type="submit" value="GUESS"/>
+            <input id="reset" type="reset" value="RESET"/>
+          </div>
         </form>
       </div>
     `;
 
-    this.#shadow
-      .getElementById("cards")
-      .addEventListener("change", this.tryToggle.bind(this));
+    this.#shadow.getElementById("cards").addEventListener("change", this.tryToggle.bind(this));
 
-    this.#shadow
-      .getElementById("form")
-      .addEventListener("submit", this.tryGuess.bind(this));
+    this.#shadow.getElementById("form").addEventListener("submit", this.tryGuess.bind(this));
 
-    this.#shadow
-      .getElementById("form")
-      .addEventListener("reset", this.tryReset.bind(this));
+    this.#shadow.getElementById("form").addEventListener("reset", this.tryReset.bind(this));
   }
 
   set date(value) {
@@ -134,9 +130,7 @@ export class Puzzle extends HTMLElement {
           (category) => category.id === guess.category_id,
         );
         this.#guessedCategories.push(guessedCategory);
-        this.#cards = this.#cards.filter(
-          (card) => card.categoryId !== guess.category_id,
-        );
+        this.#cards = this.#cards.filter((card) => card.categoryId !== guess.category_id);
       });
 
     this.renderDate();
@@ -149,16 +143,15 @@ export class Puzzle extends HTMLElement {
   }
 
   renderCategories() {
-    this.#shadow.getElementById("categories").innerHTML =
-      this.#guessedCategories
-        .map(
-          (category) => `
+    this.#shadow.getElementById("categories").innerHTML = this.#guessedCategories
+      .map(
+        (category) => `
           <div class="category-${category.difficulty}">
             <h4>${fromBase64(category.title)}</h4>
             <h5>${category.cards.map(({ content }) => fromBase64(content)).join(", ")}</h5>
           </div>`,
-        )
-        .join("");
+      )
+      .join("");
   }
 
   renderCards() {
@@ -214,15 +207,11 @@ export class Puzzle extends HTMLElement {
 
     if (guessMap.size === 1) {
       const categoryId = guessMap.keys().next().value;
-      const guessedCategory = this.#gameState.categories.find(
-        ({ id }) => categoryId === id,
-      );
+      const guessedCategory = this.#gameState.categories.find(({ id }) => categoryId === id);
       console.debug("CORRECT", guessedCategory);
 
       this.#guessedCategories.push(guessedCategory);
-      this.#cards = this.#cards.filter(
-        ({ categoryId }) => guessedCategory.id !== categoryId,
-      );
+      this.#cards = this.#cards.filter(({ categoryId }) => guessedCategory.id !== categoryId);
       selectedElements.map((el) => el.parentNode.remove());
       this.#selected.clear();
 

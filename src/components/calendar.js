@@ -99,9 +99,7 @@ export class Calendar extends HTMLElement {
       .map((day) => `<div class="dow">${day}</div>`)
       .join("");
 
-    const emptyCells = Array(firstDayIndex)
-      .fill(`<div class="empty"></div>`)
-      .join("");
+    const emptyCells = Array(firstDayIndex).fill(`<div class="empty"></div>`).join("");
 
     const days = Array.from({ length: daysInMonth }, (_, i) => i)
       .map((day) => `<button class="day">${day + 1}</button>`)
@@ -125,15 +123,9 @@ export class Calendar extends HTMLElement {
       <div id="puzzleContainer"></div>
     `;
 
-    this.shadowRoot
-      .getElementById("btn-prev")
-      .addEventListener("click", this.decrement);
-    this.shadowRoot
-      .getElementById("btn-next")
-      .addEventListener("click", this.increment);
-    this.shadowRoot
-      .getElementById("calendar")
-      .addEventListener("click", this.handleSelect);
+    this.shadowRoot.getElementById("btn-prev").addEventListener("click", this.decrement);
+    this.shadowRoot.getElementById("btn-next").addEventListener("click", this.increment);
+    this.shadowRoot.getElementById("calendar").addEventListener("click", this.handleSelect);
   }
 }
 
