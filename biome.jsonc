@@ -3,25 +3,25 @@
   "vcs": {
     "enabled": true,
     "clientKind": "git",
-    "useIgnoreFile": true,
+    "useIgnoreFile": true
   },
   "files": {
-    "ignoreUnknown": true,
+    "ignoreUnknown": true
   },
   "formatter": {
     "enabled": true,
     "formatWithErrors": false,
     "attributePosition": "auto",
     "indentStyle": "space",
-    "indentWidth": 4,
-    "lineWidth": 80,
-    "lineEnding": "lf",
+    "indentWidth": 2,
+    "lineWidth": 100,
+    "lineEnding": "lf"
   },
   "linter": {
     "enabled": true,
     "rules": {
       "correctness": {
-        "noUnusedImports": "on",
+        "noUnusedImports": "on"
       },
       "style": {
         "noParameterAssign": "error",
@@ -33,9 +33,9 @@
         "noUnusedTemplateLiteral": "error",
         "useNumberNamespace": "error",
         "noInferrableTypes": "error",
-        "noUselessElse": "error",
-      },
-    },
+        "noUselessElse": "error"
+      }
+    }
   },
   "javascript": {
     "formatter": {
@@ -45,20 +45,20 @@
       "bracketSameLine": false,
       "bracketSpacing": true,
       "jsxQuoteStyle": "double",
-      "quoteProperties": "asNeeded",
-    },
+      "quoteProperties": "asNeeded"
+    }
   },
   "json": {
     "formatter": {
-      "trailingCommas": "none",
-    },
+      "trailingCommas": "none"
+    }
   },
   "assist": {
     "enabled": true,
     "actions": {
       "source": {
-        "organizeImports": "on",
-      },
-    },
-  },
+        "organizeImports": "on"
+      }
+    }
+  }
 }

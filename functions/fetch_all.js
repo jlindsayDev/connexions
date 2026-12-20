@@ -25,7 +25,10 @@ export const onRequestGet = async (context) => {
     response = Response.json({ message: `inserted ${count} puzzles` });
   } catch (e) {
     response = Response.json(
-      { message: `inserted ${count} puzzles before error`, error: e.message },
+      {
+        message: `inserted ${count} puzzles before error`,
+        error: e.message,
+      },
       { status: 401 },
     );
   }

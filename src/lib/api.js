@@ -1,14 +1,7 @@
-import {
-  formatPuzzles,
-  fromBase64,
-  getNextDate,
-  parseResponseJson,
-  toBase64,
-} from "./utils.js";
+import { formatPuzzles, fromBase64, getNextDate, parseResponseJson, toBase64 } from "./utils.js";
 
 export const fetchPuzzleFromSource = async (dateStr) => {
-  const ENCODED_URL =
-    "aHR0cHM6Ly93d3cubnl0aW1lcy5jb20vc3ZjL2Nvbm5lY3Rpb25zL3YyLw==";
+  const ENCODED_URL = "aHR0cHM6Ly93d3cubnl0aW1lcy5jb20vc3ZjL2Nvbm5lY3Rpb25zL3YyLw==";
   const url = `${fromBase64(ENCODED_URL)}${dateStr}.json`;
   const response = await fetch(url);
   console.info(`HTTP GET [${response.status}] ${url}`);
@@ -28,8 +21,7 @@ export const fetchOrInsertPuzzle = async (db, dateStr) => {
   }
 
   query = "SELECT * FROM categories WHERE puzzle_id = ?";
-  const categories = (await db.prepare(query).bind(puzzles[0].id).run())
-    .results;
+  const categories = (await db.prepare(query).bind(puzzles[0].id).run()).results;
   query = `SELECT * FROM cards WHERE category_id IN (${categories.map((c) => c.id)})`;
   const cards = (await db.prepare(query).run()).results;
 
@@ -81,20 +73,14 @@ export const insertPuzzles = async (db, puzzles) => {
     ["category_id", "position", "content"],
     puzzles.flatMap(({ source_id, categories }) => {
       const sourceId = Number.parseInt(source_id, 10);
-      const d1Puzzle = d1Puzzles.find(
-        ({ source_id }) => sourceId === source_id,
-      );
+      const d1Puzzle = d1Puzzles.find(({ source_id }) => sourceId === source_id);
 
       return categories.flatMap(({ difficulty, cards }) => {
         const d1Category = d1Categories.find(
           (c) => c.puzzle_id === d1Puzzle.id && c.difficulty === difficulty,
         );
 
-        return cards.map((card) => [
-          d1Category.id,
-          card.position,
-          toBase64(card.content),
-        ]);
+        return cards.map((card) => [d1Category.id, card.position, toBase64(card.content)]);
       });
     }),
   );

@@ -38,7 +38,9 @@ const getDB = () => {
           autoIncrement: true,
         });
         store.createIndex("puzzle_id", "puzzle_id", { unique: false });
-        store.createIndex("category_id", "category_id", { unique: false });
+        store.createIndex("category_id", "category_id", {
+          unique: false,
+        });
       }
 
       if (!db.objectStoreNames.contains("guesses")) {
@@ -77,9 +79,7 @@ export const fetchDaysDownloaded = async (date) => {
 
   const db = await getDB();
   const tx = db.transaction("puzzles", "readonly");
-  const puzzles = await toPromise(
-    tx.objectStore("puzzles").index("print_date").getAll(range),
-  );
+  const puzzles = await toPromise(tx.objectStore("puzzles").index("print_date").getAll(range));
 
   const days = puzzles.map(({ print_date, status }) => [
     Number.parseInt(print_date.substring(8), 10),
@@ -105,9 +105,7 @@ export const fetchGameState = async ({ puzzle_id, print_date }) => {
   const puzzle = await toPromise(puzzleReq);
   if (!puzzle) return null;
 
-  const cards = await toPromise(
-    tx.objectStore("cards").index("puzzle_id").getAll(puzzle.id),
-  );
+  const cards = await toPromise(tx.objectStore("cards").index("puzzle_id").getAll(puzzle.id));
   const categories = await toPromise(
     tx.objectStore("categories").index("puzzle_id").getAll(puzzle.id),
   );
@@ -135,9 +133,7 @@ export const addGameState = async ({ puzzle, cards, categories }) => {
   const puzzle_id = await toPromise(
     tx.objectStore("puzzles").add({
       print_date: puzzle.print_date,
-      status: isValid
-        ? models.PuzzleStatusEnum.NotAttempted
-        : models.PuzzleStatusEnum.Broken,
+      status: isValid ? models.PuzzleStatusEnum.NotAttempted : models.PuzzleStatusEnum.Broken,
     }),
   );
 
@@ -175,18 +171,12 @@ export const addGameState = async ({ puzzle, cards, categories }) => {
   return puzzle_id;
 };
 
-export const addGuess = async (
-  { id: puzzle_id },
-  guess,
-  category_id = null,
-) => {
+export const addGuess = async ({ id: puzzle_id }, guess, category_id = null) => {
   const db = await getDB();
   const tx = db.transaction("guesses", "readwrite");
   const store = tx.objectStore("guesses");
 
-  const guess_id = await toPromise(
-    store.add({ puzzle_id, category_id, guess }),
-  );
+  const guess_id = await toPromise(store.add({ puzzle_id, category_id, guess }));
   const guessObj = await toPromise(store.get(guess_id));
 
   if (!guessObj) {
@@ -198,17 +188,13 @@ export const addGuess = async (
 export const getGuess = async ({ id: puzzle_id }, guess) => {
   const db = await getDB();
   const tx = db.transaction("guesses", "readonly");
-  return toPromise(
-    tx.objectStore("guesses").index("puzzle_guess").get([puzzle_id, guess]),
-  );
+  return toPromise(tx.objectStore("guesses").index("puzzle_guess").get([puzzle_id, guess]));
 };
 
 export const getGuesses = async ({ id: puzzle_id }) => {
   const db = await getDB();
   const tx = db.transaction("guesses", "readonly");
-  return toPromise(
-    tx.objectStore("guesses").index("puzzle_id").getAll(puzzle_id),
-  );
+  return toPromise(tx.objectStore("guesses").index("puzzle_id").getAll(puzzle_id));
 };
 
 export const clearGuesses = async ({ id: puzzle_id }) => {
@@ -258,9 +244,7 @@ const download = async (blob, filename, compress = true) => {
   let blobUrl;
 
   if (compress) {
-    const compressedStream = blob
-      .stream()
-      .pipeThrough(new CompressionStream("gzip"));
+    const compressedStream = blob.stream().pipeThrough(new CompressionStream("gzip"));
     const compressedBlob = await new Response(compressedStream).blob();
     blobUrl = URL.createObjectURL(compressedBlob);
   } else {
@@ -278,17 +262,13 @@ const download = async (blob, filename, compress = true) => {
 };
 
 export const upload = async (blob) => {
-  const decompressionStream = blob
-    .stream()
-    .pipeThrough(new DecompressionStream("gzip"));
+  const decompressionStream = blob.stream().pipeThrough(new DecompressionStream("gzip"));
   const decompressedBlob = await new Response(decompressionStream).blob();
   const text = await decompressedBlob.text();
   const data = JSON.parse(text);
 
   const db = await getDB();
-  const storeNames = Object.keys(data).filter((name) =>
-    db.objectStoreNames.contains(name),
-  );
+  const storeNames = Object.keys(data).filter((name) => db.objectStoreNames.contains(name));
 
   if (storeNames.length === 0) return;
 
