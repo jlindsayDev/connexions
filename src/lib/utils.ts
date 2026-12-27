@@ -1,19 +1,37 @@
-export const pad = (i) => i.toString().padStart(2, "0");
+import type {
+  D1CardRow,
+  D1CategoryRow,
+  D1PuzzleRow,
+  ParsedPuzzle,
+  Puzzle,
+  RawSourcePuzzle,
+} from "../types.ts";
 
-export const padNums = (...ns) => ns.map((n) => n.toString().padStart(2, "0")).join("-");
+export const pad = (i: number): string => i.toString().padStart(2, "0");
 
-export const padDate = (date) => padNums(date.getFullYear(), date.getMonth(), date.getDate());
+export const padNums = (...ns: number[]): string =>
+  ns.map((n) => n.toString().padStart(2, "0")).join("-");
 
-export const getNextDate = (date, skip = 0) =>
+export const padDate = (date: Date): string =>
+  padNums(date.getFullYear(), date.getMonth(), date.getDate());
+
+export const getNextDate = (date: Date, skip = 0): Date =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1 + skip);
 
-export const range = (start, stop, step = 1) =>
+export const range = (start: number, stop: number, step = 1): number[] =>
   Array.from({ length: Math.ceil((stop - start) / step) }, (_, i) => start + i * step);
 
-export const indexBy = (arr, key) => arr.reduce((acc, el) => (acc[el[key]] = el), {});
+export const indexBy = <T extends Record<K, PropertyKey>, K extends keyof T>(
+  arr: T[],
+  key: K,
+): Record<PropertyKey, T> =>
+  arr.reduce<Record<PropertyKey, T>>((acc, el) => {
+    acc[el[key]] = el;
+    return acc;
+  }, {});
 
-export const partition = (arr, partitionFn) =>
-  arr.reduce(
+export const partition = <T>(arr: T[], partitionFn: (item: T) => boolean): [T[], T[]] =>
+  arr.reduce<[T[], T[]]>(
     (acc, v) => {
       acc[partitionFn(v) ? 0 : 1].push(v);
       return acc;
@@ -22,19 +40,19 @@ export const partition = (arr, partitionFn) =>
   );
 
 // https://developer.mozilla.org/en-US/docs/Web/API/Window/btoa#unicode_strings
-export const fromBase64 = (base64) => {
+export const fromBase64 = (base64: string): string => {
   const binString = atob(base64);
   const bytes = Uint8Array.from(binString, (m) => m.charCodeAt(0));
   return new TextDecoder().decode(bytes);
 };
 
-export const toBase64 = (text) => {
+export const toBase64 = (text: string): string => {
   const bytes = new TextEncoder().encode(text);
   const binString = Array.from(bytes, (byte) => String.fromCodePoint(byte)).join("");
   return btoa(binString);
 };
 
-export const parseResponseJson = (json, encrypt = true) => {
+export const parseResponseJson = (json: RawSourcePuzzle, encrypt = true): ParsedPuzzle => {
   const categories = json.categories.map(({ title, cards }, i) => ({
     difficulty: i,
     title: encrypt ? toBase64(title) : title,
@@ -52,7 +70,11 @@ export const parseResponseJson = (json, encrypt = true) => {
   };
 };
 
-export const formatPuzzles = (puzzles, categories, cards) => {
+export const formatPuzzles = (
+  puzzles: D1PuzzleRow[],
+  categories: D1CategoryRow[],
+  cards: D1CardRow[],
+): Puzzle[] => {
   const indexedCategories = Map.groupBy(categories, (c) => c.puzzle_id);
   const indexedCards = Map.groupBy(cards, (c) => c.category_id);
 
@@ -62,14 +84,14 @@ export const formatPuzzles = (puzzles, categories, cards) => {
     sourceId: puzzle.source_id,
     author: puzzle.author,
 
-    categories: indexedCategories.get(puzzle.id).map((category) => ({
+    categories: (indexedCategories.get(puzzle.id) ?? []).map((category) => ({
       id: category.id,
       puzzleId: category.puzzle_id,
-      hintCardId: category.hint_card_id,
+      hintCardId: category.hint_card_id ?? null,
       difficulty: category.difficulty,
       title: category.title,
 
-      cards: indexedCards.get(category.id).map((card) => ({
+      cards: (indexedCards.get(category.id) ?? []).map((card) => ({
         id: card.id,
         categoryId: card.category_id,
         position: card.position,

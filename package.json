@@ -1,0 +1,28 @@
+{
+  "name": "connexions",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev --host 0.0.0.0 --port 3000",
+    "build": "vp build",
+    "preview": "vp preview --host 0.0.0.0 --port 3000",
+    "start": "vp preview --host 0.0.0.0 --port 3000",
+    "check": "vp check",
+    "lint": "vp check",
+    "typecheck": "tsc -b --noEmit",
+    "cf:types": "cf workers types --no-include-runtime",
+    "deploy": "cf deploy"
+  },
+  "dependencies": {
+    "lit": "^3.3.3"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "cf": "^1.4.0",
+    "typescript": "^5.8.3",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "^1.12.0"
+  }
+}
