@@ -1,5 +1,4 @@
 import {
-  css,
   html,
   LitElement,
   type PropertyDeclarations,
@@ -8,7 +7,20 @@ import {
   type ReactiveControllerHost,
   type TemplateResult,
 } from "lit";
+import { classMap } from "lit/directives/class-map.js";
+import { sharedStyles } from "../styles/index.ts";
 import type { GameId, GameLifecycleState, GameProgressDetail, PuzzleStatus } from "../types.ts";
+
+export type FeedbackTone = "neutral" | "info" | "success" | "warning";
+
+export interface FeedbackMessage {
+  text: string;
+  tone: FeedbackTone;
+}
+
+export const DIFFICULTY_LABELS = ["Straightforward", "Moderate", "Tricky", "Devious"] as const;
+
+export const gameBaseStyles = sharedStyles;
 
 /**
  * Reusable Lit ReactiveController for async puzzle loading with stale-request guards.
@@ -62,107 +74,9 @@ export class AsyncLoaderController<T> implements ReactiveController {
   }
 }
 
-export const gameBaseStyles = css`
-  :host {
-    display: block;
-    color: var(--text-primary);
-  }
-
-  .state-panel {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    min-height: 200px;
-    padding: 2rem 1.25rem;
-    text-align: center;
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-lg);
-    background: var(--bg-surface);
-  }
-
-  .state-title {
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 700;
-    color: var(--text-primary);
-  }
-
-  .state-message {
-    margin: 0;
-    font-size: 0.9rem;
-    color: var(--text-muted);
-    max-width: 36ch;
-    line-height: 1.5;
-  }
-
-  .action-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    padding: 0.625rem 1.25rem;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-strong);
-    background: var(--bg-canvas);
-    color: var(--text-primary);
-    font: inherit;
-    font-size: 0.9rem;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
-      background-color 150ms ease,
-      border-color 150ms ease,
-      opacity 150ms ease;
-  }
-
-  .action-btn:hover:not(:disabled) {
-    background: var(--bg-surface-hover);
-  }
-
-  .action-btn:active:not(:disabled) {
-    transform: scale(0.98);
-  }
-
-  .action-btn:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-
-  .action-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .action-btn--primary {
-    background: var(--accent-bg);
-    border-color: var(--accent-bg);
-    color: var(--accent-text);
-  }
-
-  .action-btn--primary:hover:not(:disabled) {
-    opacity: 0.9;
-    background: var(--accent-bg);
-  }
-
-  .action-btn--danger {
-    border-color: var(--danger-border);
-    color: var(--danger-text);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .action-btn {
-      transition: none;
-    }
-  }
-`;
-
 /**
- * Abstract Lit base element shared by all game Web Components
- * (Daily/Weekly Connections, Daily/Weekly Wordle).
+ * Abstract Lit base element shared by all game Web Components.
+ * Provides common styles, lifecycle date loading, progress events, and shared UI templates.
  */
 export abstract class GameElement extends LitElement {
   static override properties: PropertyDeclarations = {
@@ -206,6 +120,16 @@ export abstract class GameElement extends LitElement {
     );
   }
 
+  protected renderEmptyDateState(
+    message = "Choose a date from the archive to start playing.",
+  ): TemplateResult {
+    return html`
+      <div class="state-panel">
+        <p class="state-message">${message}</p>
+      </div>
+    `;
+  }
+
   protected renderLoadingState(label = "Loading puzzle..."): TemplateResult {
     return html`
       <div class="state-panel" role="status" aria-live="polite">
@@ -220,6 +144,66 @@ export abstract class GameElement extends LitElement {
         <p class="state-title">Puzzle unavailable</p>
         <p class="state-message">${message}</p>
         <button type="button" class="action-btn" @click=${onRetry}>Retry</button>
+      </div>
+    `;
+  }
+
+  protected renderMetaBar(
+    dateLabel: string,
+    rightContent: TemplateResult | string,
+    leftSuffix?: string,
+  ): TemplateResult {
+    return html`
+      <div class="meta-bar">
+        <div>
+          <span class="meta-date">${dateLabel}</span>
+          ${leftSuffix ? html` <span>· ${leftSuffix}</span>` : null}
+        </div>
+        <div>${rightContent}</div>
+      </div>
+    `;
+  }
+
+  protected renderFeedback(feedback: FeedbackMessage | string | null): TemplateResult {
+    const tone = typeof feedback === "object" && feedback ? feedback.tone : "neutral";
+    const text = typeof feedback === "string" ? feedback : (feedback?.text ?? "");
+    const classes = classMap({
+      feedback: true,
+      "feedback--success": tone === "success",
+      "feedback--warning": tone === "warning",
+      "feedback--info": tone === "info",
+    });
+
+    return html` <div class=${classes} role="status" aria-live="polite">${text}</div> `;
+  }
+
+  protected renderResetConfirm(
+    message: string,
+    onConfirm: () => void,
+    onCancel: () => void,
+    confirmLabel = "Confirm Reset",
+  ): TemplateResult {
+    return html`
+      <div class="reset-confirm" role="alertdialog" aria-label="Confirm puzzle reset">
+        <span>${message}</span>
+        <button type="button" class="action-btn action-btn--danger" @click=${onConfirm}>
+          ${confirmLabel}
+        </button>
+        <button type="button" class="action-btn" @click=${onCancel}>Cancel</button>
+      </div>
+    `;
+  }
+
+  protected renderVictorySummary(
+    title: string,
+    meta: string,
+    actions: TemplateResult,
+  ): TemplateResult {
+    return html`
+      <div class="victory-summary">
+        <p class="victory-title">${title}</p>
+        <p class="victory-meta">${meta}</p>
+        <div class="controls">${actions}</div>
       </div>
     `;
   }

@@ -14,10 +14,12 @@
     "verbatimModuleSyntax": true
   },
   "include": [
+    "src/vite-env.d.ts",
     "src/main.ts",
     "src/types.ts",
     "src/components/**/*.ts",
     "src/games/**/*.ts",
+    "src/styles/**/*.ts",
     "src/lib/client.ts",
     "src/lib/db.ts",
     "src/lib/utils.ts"

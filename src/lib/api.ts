@@ -33,6 +33,7 @@ import {
 } from "./connections-bot.ts";
 import {
   formatPuzzles,
+  formatRawConnectionsPuzzle,
   fromBase64,
   getLatestWednesday,
   getNextDate,
@@ -220,31 +221,7 @@ export const fetchOrInsertConnections3x3 = async (
   }
 
   const raw = (await response.json()) as RawSourcePuzzle;
-  const puzzleId = Number.parseInt(String(raw.id), 10);
-  let nextCardId = 1;
-
-  const formatted: Puzzle = {
-    id: puzzleId,
-    printDate: raw.print_date || dateStr,
-    sourceId: puzzleId,
-    author: raw.editor ?? "",
-    categories: raw.categories.map((cat, idx) => {
-      const categoryId = idx + 1;
-      return {
-        id: categoryId,
-        puzzleId,
-        hintCardId: null,
-        difficulty: idx,
-        title: toBase64(cat.title),
-        cards: cat.cards.map((card) => ({
-          id: nextCardId++,
-          categoryId,
-          position: card.position,
-          content: toBase64(card.content),
-        })),
-      };
-    }),
-  };
+  const formatted = formatRawConnectionsPuzzle(raw, dateStr);
 
   await cacheBonusPuzzle(db, "connections-3x3", dateStr, entry.slug, formatted);
   return formatted;
@@ -405,7 +382,21 @@ export const fetchOrInsertPuzzle = async (db: D1Database, dateStr: string): Prom
     .run<D1CardRow>();
   const cards = cardResult.results;
 
-  return formatPuzzles(puzzles, categories, cards);
+  const formatted = formatPuzzles(puzzles, categories, cards);
+  if (formatted.length > 0) {
+    const cachedBonus = await getCachedBonusPuzzle<Puzzle>(db, "connections", dateStr);
+    if (!cachedBonus) {
+      await cacheBonusPuzzle(
+        db,
+        "connections",
+        formatted[0].printDate,
+        String(formatted[0].sourceId),
+        formatted[0],
+      );
+    }
+  }
+
+  return formatted;
 };
 
 export async function* puzzleIterator(startDate: Date): AsyncGenerator<ParsedPuzzle> {
@@ -478,7 +469,21 @@ export const insertPuzzles = async (db: D1Database, puzzles: ParsedPuzzle[]): Pr
     }),
   );
 
-  return formatPuzzles(d1Puzzles, d1Categories, d1Cards);
+  const formatted = formatPuzzles(d1Puzzles, d1Categories, d1Cards);
+
+  if (formatted.length > 0) {
+    await db.batch(
+      formatted.map((puzzle) =>
+        db
+          .prepare(
+            "INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES (?, ?, ?, ?)",
+          )
+          .bind("connections", puzzle.printDate, String(puzzle.sourceId), JSON.stringify(puzzle)),
+      ),
+    );
+  }
+
+  return formatted;
 };
 
 const bulkInsert = async <T>(
@@ -577,17 +582,29 @@ export const archiveTargetDate = async (
 
   try {
     if (game === "connections") {
-      const existing = await db
-        .prepare("SELECT * FROM puzzles WHERE print_date = ?")
-        .bind(dateStr)
-        .run<D1PuzzleRow>();
-      if (existing.results.length > 0 && !force) {
+      const [existingPuzzle, existingBonus] = await Promise.all([
+        db.prepare("SELECT * FROM puzzles WHERE print_date = ?").bind(dateStr).run<D1PuzzleRow>(),
+        getCachedBonusPuzzle<Puzzle>(db, "connections", dateStr),
+      ]);
+      if (existingPuzzle.results.length > 0 && existingBonus && !force) {
         return { game, date: dateStr, status: "skipped", details: "Already archived" };
       }
-      if (existing.results.length === 0) {
-        await fetchOrInsertPuzzle(db, dateStr);
+      const formatted = await fetchOrInsertPuzzle(db, dateStr);
+      if (force && formatted.length > 0) {
+        await cacheBonusPuzzle(
+          db,
+          "connections",
+          formatted[0].printDate,
+          String(formatted[0].sourceId),
+          formatted[0],
+        );
       }
-      return { game, date: dateStr, status: "archived", details: "Stored in puzzles" };
+      return {
+        game,
+        date: dateStr,
+        status: "archived",
+        details: "Stored in puzzles + bonus_puzzles (connections)",
+      };
     }
 
     if (game === "connections-3x3" || game === "wordle-in-one" || game === "four-by-three") {

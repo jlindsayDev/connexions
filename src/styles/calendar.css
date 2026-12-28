@@ -1,0 +1,212 @@
+.calendar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.nav-group {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.month-label {
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.dow {
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding-bottom: 0.2rem;
+}
+
+.day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  min-height: 44px;
+  padding: 0.25rem;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.day:hover,
+.week-row:hover {
+  background: var(--bg-surface-hover);
+}
+
+.day:active {
+  transform: scale(0.96);
+}
+
+.day:focus-visible,
+.week-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.day--today,
+.week-row--current {
+  border-color: var(--border-strong);
+  font-weight: 700;
+}
+
+.day--selected,
+.week-row--selected {
+  background: var(--accent-bg);
+  border-color: var(--accent-bg);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.day--selected:hover,
+.week-row--selected:hover {
+  background: var(--accent-bg);
+  opacity: 0.92;
+}
+
+.status-mark {
+  font-size: 0.65rem;
+  line-height: 1;
+  height: 0.65rem;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.status-bar {
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.weekly-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.week-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.65rem 0.875rem;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.week-row:active {
+  transform: scale(0.99);
+}
+
+.week-primary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.week-date {
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.week-index {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.week-status {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-align: right;
+}
+
+.week-status--solved {
+  color: var(--status-success);
+}
+
+.week-status--progress {
+  color: var(--text-primary);
+}
+
+.week-row--selected .week-index,
+.week-row--selected .week-status {
+  color: var(--accent-text);
+  opacity: 0.88;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  padding-top: 0.25rem;
+}
+
+.legend-items {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day,
+  .week-row {
+    transition: none;
+  }
+}

@@ -1,6 +1,8 @@
-import { css, html, type PropertyDeclarations, type TemplateResult } from "lit";
+import { html, nothing, type PropertyDeclarations, type TemplateResult } from "lit";
+import { classMap } from "lit/directives/class-map.js";
 import * as db from "../lib/db.ts";
 import { fromBase64 } from "../lib/utils.ts";
+import { sharedStyles } from "../styles/index.ts";
 import {
   type Card,
   type Category,
@@ -9,30 +11,17 @@ import {
   type Puzzle as PuzzleData,
   PuzzleStatus,
 } from "../types.ts";
-import { AsyncLoaderController, GameElement, gameBaseStyles } from "./base.ts";
+import {
+  AsyncLoaderController,
+  DIFFICULTY_LABELS,
+  type FeedbackMessage,
+  GameElement,
+} from "./base.ts";
 
 interface LoadedConnectionsData {
   puzzle: PuzzleData;
   play: PlayRecord<ConnectionsPlayState> | undefined;
 }
-
-type FeedbackTone = "neutral" | "info" | "success" | "warning";
-
-interface FeedbackMessage {
-  text: string;
-  tone: FeedbackTone;
-}
-
-const DIFFICULTY_LABELS = ["Straightforward", "Moderate", "Tricky", "Devious"] as const;
-
-const shuffleArray = <T>(items: T[]): T[] => {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-};
 
 /**
  * Shared Lit base class for Connections variants (4x4 daily and 3x3 weekly).
@@ -42,6 +31,8 @@ export abstract class ConnectionsBaseGame extends GameElement {
   abstract readonly groupSize: number;
   abstract readonly gridColumns: number;
   protected abstract fetchPuzzleForDate(date: string): Promise<PuzzleData>;
+
+  static override styles = [sharedStyles];
 
   static override properties: PropertyDeclarations = {
     cards: { state: true },
@@ -65,234 +56,6 @@ export abstract class ConnectionsBaseGame extends GameElement {
   #puzzle: PuzzleData | null = null;
   #startedAt: string | null = null;
 
-  static override styles = [
-    gameBaseStyles,
-    css`
-      .board {
-        display: flex;
-        flex-direction: column;
-        gap: 0.875rem;
-      }
-
-      .meta-bar {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 0.75rem;
-        font-size: 0.85rem;
-        color: var(--text-muted);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .meta-date {
-        font-weight: 700;
-        color: var(--text-primary);
-      }
-
-      .feedback {
-        min-height: 1.5rem;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.875rem;
-        font-weight: 600;
-        text-align: center;
-        color: var(--text-muted);
-        transition: opacity 150ms ease;
-      }
-
-      .feedback--success {
-        color: var(--status-success);
-      }
-
-      .feedback--warning {
-        color: var(--status-warning);
-      }
-
-      .feedback--info {
-        color: var(--text-primary);
-      }
-
-      .categories {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-      }
-
-      .category-banner {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 0.2rem;
-        padding: 0.9rem 1rem;
-        border-radius: var(--radius-md);
-        text-align: center;
-        animation: reveal 180ms cubic-bezier(0.16, 1, 0.3, 1);
-      }
-
-      .category-tier {
-        font-size: 0.72rem;
-        font-weight: 600;
-        opacity: 0.8;
-      }
-
-      .category-title {
-        margin: 0;
-        font-size: 0.95rem;
-        font-weight: 700;
-        letter-spacing: 0.01em;
-      }
-
-      .category-words {
-        margin: 0;
-        font-size: 0.85rem;
-        font-weight: 500;
-        opacity: 0.92;
-      }
-
-      .category-0 {
-        background: var(--tier-0-bg);
-        color: var(--tier-0-text);
-      }
-
-      .category-1 {
-        background: var(--tier-1-bg);
-        color: var(--tier-1-text);
-      }
-
-      .category-2 {
-        background: var(--tier-2-bg);
-        color: var(--tier-2-text);
-      }
-
-      .category-3 {
-        background: var(--tier-3-bg);
-        color: var(--tier-3-text);
-      }
-
-      .cards-grid {
-        display: grid;
-        grid-template-columns: repeat(var(--grid-columns, 4), minmax(0, 1fr));
-        grid-auto-rows: minmax(68px, 1fr);
-        gap: 0.5rem;
-      }
-
-      .card-tile {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 0.5rem 0.375rem;
-        border-radius: var(--radius-md);
-        border: 1px solid var(--border-hairline);
-        background: var(--bg-surface);
-        color: var(--text-primary);
-        font: inherit;
-        font-weight: 700;
-        font-size: clamp(0.72rem, 2.2vw, 0.9rem);
-        line-height: 1.2;
-        text-align: center;
-        overflow-wrap: anywhere;
-        cursor: pointer;
-        user-select: none;
-        transition:
-          transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
-          background-color 150ms ease,
-          border-color 150ms ease,
-          color 150ms ease;
-      }
-
-      .card-tile:hover {
-        background: var(--bg-surface-hover);
-      }
-
-      .card-tile:active {
-        transform: scale(0.96);
-      }
-
-      .card-tile:focus-visible {
-        outline: 2px solid var(--focus-ring);
-        outline-offset: 2px;
-      }
-
-      .card-tile--selected {
-        background: var(--accent-bg);
-        border-color: var(--accent-bg);
-        color: var(--accent-text);
-      }
-
-      .card-tile--selected:hover {
-        background: var(--accent-bg);
-        opacity: 0.92;
-      }
-
-      .controls {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: center;
-        gap: 0.5rem;
-        padding-top: 0.25rem;
-      }
-
-      .reset-confirm {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        padding: 0.75rem 1rem;
-        border-radius: var(--radius-md);
-        border: 1px solid var(--border-hairline);
-        background: var(--bg-surface);
-        font-size: 0.875rem;
-      }
-
-      .victory-summary {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.75rem;
-        padding: 1.25rem 1rem;
-        border-top: 1px solid var(--border-hairline);
-        text-align: center;
-      }
-
-      .victory-title {
-        margin: 0;
-        font-size: 1.05rem;
-        font-weight: 700;
-      }
-
-      .victory-meta {
-        margin: 0;
-        font-size: 0.875rem;
-        color: var(--text-muted);
-        font-variant-numeric: tabular-nums;
-      }
-
-      @keyframes reveal {
-        from {
-          opacity: 0;
-          transform: translateY(-4px);
-        }
-        to {
-          opacity: 1;
-          transform: translateY(0);
-        }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .category-banner,
-        .card-tile,
-        .feedback {
-          animation: none;
-          transition: none;
-        }
-      }
-    `,
-  ];
-
   constructor() {
     super();
     this.cards = [];
@@ -312,8 +75,8 @@ export abstract class ConnectionsBaseGame extends GameElement {
     // Optional subclass hook when a new puzzle date begins loading.
   }
 
-  protected renderExtraControl(): TemplateResult | null {
-    return null;
+  protected renderExtraControl(): TemplateResult | typeof nothing {
+    return nothing;
   }
 
   protected renderAlternateView(): TemplateResult | null {
@@ -328,8 +91,10 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.#startedAt = null;
 
     const loaded = await this.#loader.run(async () => {
-      const puzzle = await this.fetchPuzzleForDate(date);
-      const play = await db.getPlay<ConnectionsPlayState>(this.gameId, date);
+      const [puzzle, play] = await Promise.all([
+        this.fetchPuzzleForDate(date),
+        db.getPlay<ConnectionsPlayState>(this.gameId, date),
+      ]);
       return { puzzle, play };
     });
 
@@ -403,6 +168,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.selectedIds = [...this.selectedIds, cardId];
   }
 
+  /* Shuffle and Deselect handlers paused while evaluating mobile controls:
   #shuffleCards = (): void => {
     this.cards = shuffleArray(this.cards);
   };
@@ -410,8 +176,9 @@ export abstract class ConnectionsBaseGame extends GameElement {
   #deselectAll = (): void => {
     this.selectedIds = [];
   };
+  */
 
-  async #submitGuess(): Promise<void> {
+  #submitGuess = async (): Promise<void> => {
     if (!this.#puzzle || this.selectedIds.length !== this.groupSize) return;
 
     const guessStr = [...this.selectedIds].map(String).sort().join(",");
@@ -459,9 +226,17 @@ export abstract class ConnectionsBaseGame extends GameElement {
     }
 
     await this.#persistPlay();
-  }
+  };
 
-  async #confirmReset(): Promise<void> {
+  #requestReset = (): void => {
+    this.confirmingReset = true;
+  };
+
+  #cancelReset = (): void => {
+    this.confirmingReset = false;
+  };
+
+  #confirmReset = async (): Promise<void> => {
     if (!this.#puzzle) return;
     await db.deletePlay(this.gameId, this.date);
 
@@ -481,15 +256,15 @@ export abstract class ConnectionsBaseGame extends GameElement {
       maxScore: this.#puzzle.categories.length,
       won: false,
     });
-  }
+  };
+
+  #retryLoad = (): void => {
+    void this.loadDate(this.date);
+  };
 
   override render(): TemplateResult {
     if (!this.date) {
-      return html`
-        <div class="state-panel">
-          <p class="state-message">Choose a date from the archive to start playing.</p>
-        </div>
-      `;
+      return this.renderEmptyDateState();
     }
 
     if (this.#loader.status === "loading" || this.#loader.status === "idle") {
@@ -499,39 +274,22 @@ export abstract class ConnectionsBaseGame extends GameElement {
     if (this.#loader.status === "error" || !this.#puzzle) {
       return this.renderErrorState(
         this.#loader.errorMessage || `No puzzle available for ${this.date}.`,
-        () => {
-          void this.loadDate(this.date);
-        },
+        this.#retryLoad,
       );
     }
 
     const alternateView = this.renderAlternateView();
-    if (alternateView) {
-      return alternateView;
-    }
+    if (alternateView) return alternateView;
 
     const totalCategories = this.#puzzle.categories.length;
     const isComplete = totalCategories > 0 && this.guessedCategories.length === totalCategories;
     const guessCount = this.guesses.length;
+    const rightMeta = `${this.#puzzle.author ? `${this.#puzzle.author} · ` : ""}${guessCount} ${guessCount === 1 ? "guess" : "guesses"}`;
 
     return html`
       <div class="board" style="--grid-columns: ${this.gridColumns}">
-        <div class="meta-bar">
-          <span class="meta-date">${this.#puzzle.printDate}</span>
-          <span>
-            ${this.#puzzle.author ? `${this.#puzzle.author} · ` : ""}${guessCount}
-            ${guessCount === 1 ? "guess" : "guesses"}
-          </span>
-        </div>
-
-        <div
-          class="feedback ${this.feedback ? `feedback--${this.feedback.tone}` : ""}"
-          role="status"
-          aria-live="polite"
-        >
-          ${this.feedback?.text ?? ""}
-        </div>
-
+        ${this.renderMetaBar(this.#puzzle.printDate, rightMeta)}
+        ${this.renderFeedback(this.feedback)}
         ${
           this.guessedCategories.length > 0
             ? html`
@@ -551,7 +309,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
                   )}
                 </div>
               `
-            : null
+            : nothing
         }
         ${
           !isComplete
@@ -562,7 +320,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
                     return html`
                       <button
                         type="button"
-                        class="card-tile ${selected ? "card-tile--selected" : ""}"
+                        class=${classMap({ "card-tile": true, "card-tile--selected": selected })}
                         aria-pressed=${selected ? "true" : "false"}
                         @click=${() => this.#toggleCard(card.id)}
                       >
@@ -572,85 +330,70 @@ export abstract class ConnectionsBaseGame extends GameElement {
                   })}
                 </div>
 
-                <div class="controls">
-                  <button type="button" class="action-btn" @click=${this.#shuffleCards}>
-                    Shuffle
-                  </button>
-                  <button
-                    type="button"
-                    class="action-btn"
-                    ?disabled=${this.selectedIds.length === 0}
-                    @click=${this.#deselectAll}
-                  >
-                    Deselect
-                  </button>
-                  <button
-                    type="button"
-                    class="action-btn action-btn--primary"
-                    ?disabled=${this.selectedIds.length !== this.groupSize}
-                    @click=${() => void this.#submitGuess()}
-                  >
-                    Guess
-                  </button>
-                  <button
-                    type="button"
-                    class="action-btn"
-                    ?disabled=${guessCount === 0}
-                    @click=${() => {
-                      this.confirmingReset = true;
-                    }}
-                  >
-                    Reset
-                  </button>
-                  ${this.renderExtraControl()}
-                </div>
+                ${
+                  this.confirmingReset
+                    ? this.renderResetConfirm(
+                        "Clear saved guesses for this puzzle?",
+                        this.#confirmReset,
+                        this.#cancelReset,
+                      )
+                    : html`
+                        <div class="controls controls--thumb">
+                          <!-- Shuffle and Deselect commented out while evaluating thumb-zone controls
+                          <button type="button" class="action-btn" @click=\${this.#shuffleCards}>
+                            Shuffle
+                          </button>
+                          <button
+                            type="button"
+                            class="action-btn"
+                            ?disabled=\${this.selectedIds.length === 0}
+                            @click=\${this.#deselectAll}
+                          >
+                            Deselect
+                          </button>
+                          -->
+                          <button
+                            type="button"
+                            class="action-btn action-btn--primary"
+                            ?disabled=${this.selectedIds.length !== this.groupSize}
+                            @click=${this.#submitGuess}
+                          >
+                            Guess
+                          </button>
+                          <button
+                            type="button"
+                            class="action-btn"
+                            ?disabled=${guessCount === 0}
+                            @click=${this.#requestReset}
+                          >
+                            Reset
+                          </button>
+                          ${this.renderExtraControl()}
+                        </div>
+                      `
+                }
               `
             : html`
-                <div class="victory-summary">
-                  <p class="victory-title">All ${totalCategories} categories solved</p>
-                  <p class="victory-meta">
-                    Completed in ${guessCount} ${guessCount === 1 ? "guess" : "guesses"} ·
-                    ${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"}
-                  </p>
-                  <div class="controls">
+                ${this.renderVictorySummary(
+                  `All ${totalCategories} categories solved`,
+                  `Completed in ${guessCount} ${guessCount === 1 ? "guess" : "guesses"} · ${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"}`,
+                  html`
                     ${this.renderExtraControl()}
-                    <button
-                      type="button"
-                      class="action-btn"
-                      @click=${() => {
-                        this.confirmingReset = true;
-                      }}
-                    >
+                    <button type="button" class="action-btn" @click=${this.#requestReset}>
                       Play Again
                     </button>
-                  </div>
-                </div>
+                  `,
+                )}
+                ${
+                  this.confirmingReset
+                    ? this.renderResetConfirm(
+                        "Clear saved guesses for this puzzle?",
+                        this.#confirmReset,
+                        this.#cancelReset,
+                      )
+                    : nothing
+                }
               `
-        }
-        ${
-          this.confirmingReset
-            ? html`
-                <div class="reset-confirm" role="alertdialog" aria-label="Confirm puzzle reset">
-                  <span>Clear saved guesses for this puzzle?</span>
-                  <button
-                    type="button"
-                    class="action-btn action-btn--danger"
-                    @click=${() => void this.#confirmReset()}
-                  >
-                    Confirm Reset
-                  </button>
-                  <button
-                    type="button"
-                    class="action-btn"
-                    @click=${() => {
-                      this.confirmingReset = false;
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              `
-            : null
         }
       </div>
     `;

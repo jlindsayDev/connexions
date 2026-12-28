@@ -49,6 +49,37 @@ export const getWednesdaysInMonth = (year: number, month: number): string[] => {
 export const getNextDate = (date: Date, skip = 0): Date =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1 + skip);
 
+export const shiftIsoDate = (isoDate: string, deltaDays: number): string => {
+  const [y, m, d] = isoDate.split("-").map((part) => Number.parseInt(part, 10));
+  if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) return isoDate;
+  const shifted = new Date(y, m - 1, d + deltaDays);
+  return padNums(shifted.getFullYear(), shifted.getMonth() + 1, shifted.getDate());
+};
+
+export const shuffleArray = <T>(items: readonly T[]): T[] => {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
+export const seededShuffle = <T>(items: readonly T[], seedStr: string): T[] => {
+  let seed = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    seed ^= seedStr.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    seed = Math.imul(seed, 1664525) + 1013904223;
+    const j = (seed >>> 0) % (i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
 export const range = (start: number, stop: number, step = 1): number[] =>
   Array.from({ length: Math.ceil((stop - start) / step) }, (_, i) => start + i * step);
 
@@ -98,6 +129,34 @@ export const parseResponseJson = (json: RawSourcePuzzle, encrypt = true): Parsed
     author: json.editor,
     print_date: json.print_date,
     categories,
+  };
+};
+
+export const formatRawConnectionsPuzzle = (raw: RawSourcePuzzle, fallbackDate: string): Puzzle => {
+  const puzzleId = Number.parseInt(String(raw.id), 10);
+  let nextCardId = 1;
+
+  return {
+    id: puzzleId,
+    printDate: raw.print_date || fallbackDate,
+    sourceId: puzzleId,
+    author: raw.editor ?? "",
+    categories: raw.categories.map((cat, idx) => {
+      const categoryId = idx + 1;
+      return {
+        id: categoryId,
+        puzzleId,
+        hintCardId: null,
+        difficulty: idx,
+        title: toBase64(cat.title),
+        cards: cat.cards.map((card) => ({
+          id: nextCardId++,
+          categoryId,
+          position: card.position,
+          content: toBase64(card.content),
+        })),
+      };
+    }),
   };
 };
 

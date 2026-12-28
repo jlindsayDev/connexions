@@ -1,14 +1,10 @@
-import {
-  css,
-  html,
-  LitElement,
-  type PropertyDeclarations,
-  type PropertyValues,
-  type TemplateResult,
-} from "lit";
+import { html, LitElement, nothing, type PropertyDeclarations, type TemplateResult } from "lit";
+import { classMap } from "lit/directives/class-map.js";
 import { DEFAULT_GAME_ID, GAME_REGISTRY, getGameDefinition } from "../games/registry.ts";
 import { fetchGameStats, fetchMonthPlayStatuses } from "../lib/db.ts";
-import { getLatestWednesday, getTodayString } from "../lib/utils.ts";
+import { getLatestWednesday, getTodayString, shiftIsoDate } from "../lib/utils.ts";
+import appShellCss from "../styles/app-shell.css?inline";
+import { cssSheet, sharedStyles } from "../styles/index.ts";
 import type {
   DateSelectDetail,
   DayStatusMap,
@@ -18,6 +14,10 @@ import type {
   GameStatsSummary,
 } from "../types.ts";
 import type { MonthChangeDetail } from "./calendar.ts";
+
+type MobileView = "hub" | "play";
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const parseYearMonth = (isoDate: string): { year: number; month: number } => {
   const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -31,6 +31,16 @@ const parseYearMonth = (isoDate: string): { year: number; month: number } => {
   };
 };
 
+const parseRouteHash = (): { gameId: GameId; date: string } | null => {
+  const raw = window.location.hash.replace(/^#/, "");
+  if (!raw) return null;
+  const [gamePart, datePart] = raw.split("/");
+  if (!gamePart || !datePart || !ISO_DATE_RE.test(datePart)) return null;
+  const known = GAME_REGISTRY.find((g) => g.id === gamePart);
+  if (!known) return null;
+  return { gameId: known.id, date: datePart };
+};
+
 const EMPTY_STATS: GameStatsSummary = {
   played: 0,
   completed: 0,
@@ -39,17 +49,19 @@ const EMPTY_STATS: GameStatsSummary = {
 };
 
 export class ConnexionsApp extends LitElement {
+  static override styles = [sharedStyles, cssSheet(appShellCss)];
+
   static override properties: PropertyDeclarations = {
     activeGameId: { state: true },
     selectedDate: { state: true },
-    calendarOpen: { state: true },
+    mobileView: { state: true },
     dayStatuses: { state: true },
     gameStats: { state: true },
   };
 
   declare activeGameId: GameId;
   declare selectedDate: string;
-  declare calendarOpen: boolean;
+  declare mobileView: MobileView;
   declare dayStatuses: DayStatusMap;
   declare gameStats: GameStatsSummary;
 
@@ -57,169 +69,61 @@ export class ConnexionsApp extends LitElement {
   #viewedMonth: number;
   #selectedByCadence: Record<GameCadence, string>;
 
-  static override styles = css`
-    :host {
-      display: block;
-      min-height: 100dvh;
-    }
-
-    .shell {
-      display: flex;
-      flex-direction: column;
-      min-height: 100dvh;
-      max-width: 560px;
-      margin: 0 auto;
-      padding: 1.25rem;
-      gap: 1.5rem;
-    }
-
-    .top-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-      padding-bottom: 0.875rem;
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
-    .brand {
-      margin: 0;
-      font-size: 1.25rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      white-space: nowrap;
-    }
-
-    .header-action {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 44px;
-      padding: 0.5rem 0.9rem;
-      border-radius: var(--radius-md);
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-canvas);
-      color: var(--text-primary);
-      font: inherit;
-      font-size: 0.85rem;
-      font-weight: 600;
-      white-space: nowrap;
-      cursor: pointer;
-      transition:
-        background-color 150ms ease,
-        transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .header-action:hover {
-      background: var(--bg-surface-hover);
-    }
-
-    .header-action:focus-visible,
-    .game-tab:focus-visible {
-      outline: 2px solid var(--focus-ring);
-      outline-offset: 2px;
-    }
-
-    .game-switcher {
-      display: flex;
-      align-items: center;
-      gap: 0.25rem;
-      padding: 0.25rem;
-      border-radius: var(--radius-md);
-      background: var(--bg-surface);
-      overflow-x: auto;
-    }
-
-    .game-tab {
-      flex: 1 0 auto;
-      min-height: 40px;
-      padding: 0.5rem 0.875rem;
-      border: 0;
-      border-radius: calc(var(--radius-md) - 2px);
-      background: transparent;
-      color: var(--text-muted);
-      font: inherit;
-      font-size: 0.85rem;
-      font-weight: 600;
-      white-space: nowrap;
-      cursor: pointer;
-      transition:
-        background-color 150ms ease,
-        color 150ms ease;
-    }
-
-    .game-tab--active {
-      background: var(--bg-canvas);
-      color: var(--text-primary);
-    }
-
-    .workspace {
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
-      flex: 1;
-    }
-
-    .calendar-section {
-      padding-bottom: 1.25rem;
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
-    .game-host {
-      display: block;
-    }
-
-    .footer {
-      padding-top: 1rem;
-      border-top: 1px solid var(--border-hairline);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 0.5rem 0.75rem;
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .header-action,
-      .game-tab {
-        transition: none;
-      }
-    }
-  `;
-
   constructor() {
     super();
-    const today = getTodayString();
-    const latestWed = getLatestWednesday();
     this.#selectedByCadence = {
-      daily: today,
-      weekly: latestWed,
+      daily: getTodayString(),
+      weekly: getLatestWednesday(),
     };
 
-    const initialGame = getGameDefinition(DEFAULT_GAME_ID);
-    const initialDate = this.#selectedByCadence[initialGame.cadence];
-    const { year, month } = parseYearMonth(initialDate);
+    const route = parseRouteHash();
+    const initialGame = getGameDefinition(route?.gameId ?? DEFAULT_GAME_ID);
+    const initialDate = route?.date ?? this.#selectedByCadence[initialGame.cadence];
+    this.#selectedByCadence[initialGame.cadence] = initialDate;
 
+    const { year, month } = parseYearMonth(initialDate);
     this.#viewedYear = year;
     this.#viewedMonth = month;
-    this.activeGameId = DEFAULT_GAME_ID;
+    this.activeGameId = initialGame.id;
     this.selectedDate = initialDate;
-    this.calendarOpen = true;
+    this.mobileView = route ? "play" : "hub";
     this.dayStatuses = {};
     this.gameStats = EMPTY_STATS;
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener("popstate", this.#handlePopState);
     void this.#refreshGameData(this.activeGameId, this.#viewedYear, this.#viewedMonth);
   }
 
-  protected override updated(changed: PropertyValues<this>): void {
-    if (changed.has("activeGameId") || changed.has("selectedDate")) {
-      this.#syncGameElement();
+  override disconnectedCallback(): void {
+    window.removeEventListener("popstate", this.#handlePopState);
+    super.disconnectedCallback();
+  }
+
+  #handlePopState = (): void => {
+    const route = parseRouteHash();
+    if (!route) {
+      this.mobileView = "hub";
+      return;
+    }
+    const def = getGameDefinition(route.gameId);
+    this.#selectedByCadence[def.cadence] = route.date;
+    this.activeGameId = route.gameId;
+    this.selectedDate = route.date;
+    this.mobileView = "play";
+    const { year, month } = parseYearMonth(route.date);
+    void this.#refreshGameData(route.gameId, year, month);
+  };
+
+  #syncHash(mode: "push" | "replace", openPlay: boolean): void {
+    const nextHash = openPlay ? `#${this.activeGameId}/${this.selectedDate}` : "";
+    const targetUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
+    if (mode === "push") {
+      window.history.pushState(null, "", targetUrl);
+    } else {
+      window.history.replaceState(null, "", targetUrl);
     }
   }
 
@@ -270,22 +174,6 @@ export class ConnexionsApp extends LitElement {
     }
   }
 
-  #syncGameElement(): void {
-    const host = this.renderRoot.querySelector<HTMLElement>("#game-host");
-    if (!host) return;
-
-    const definition = getGameDefinition(this.activeGameId);
-    const existing = host.firstElementChild;
-
-    if (!existing || existing.tagName.toLowerCase() !== definition.tagName.toLowerCase()) {
-      const nextGame = document.createElement(definition.tagName);
-      nextGame.setAttribute("date", this.selectedDate);
-      host.replaceChildren(nextGame);
-    } else if (existing.getAttribute("date") !== this.selectedDate) {
-      existing.setAttribute("date", this.selectedDate);
-    }
-  }
-
   #selectGame(nextId: GameId): void {
     if (nextId === this.activeGameId) return;
     const nextGame = getGameDefinition(nextId);
@@ -295,13 +183,36 @@ export class ConnexionsApp extends LitElement {
     this.activeGameId = nextId;
     this.selectedDate = nextDate;
     this.dayStatuses = {};
+    if (this.mobileView === "play") {
+      this.#syncHash("replace", true);
+    }
     void this.#refreshGameData(nextId, year, month);
   }
 
-  #handleDateSelect = (e: CustomEvent<DateSelectDetail>): void => {
+  #openDate(date: string, enterPlayOnMobile: boolean): void {
     const activeGame = getGameDefinition(this.activeGameId);
-    this.#selectedByCadence[activeGame.cadence] = e.detail.date;
-    this.selectedDate = e.detail.date;
+    const { year, month } = parseYearMonth(date);
+    const monthChanged = year !== this.#viewedYear || month !== this.#viewedMonth;
+
+    this.#selectedByCadence[activeGame.cadence] = date;
+    this.selectedDate = date;
+
+    if (enterPlayOnMobile) {
+      const wasHub = this.mobileView === "hub";
+      this.mobileView = "play";
+      this.#syncHash(wasHub ? "push" : "replace", true);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    } else if (this.mobileView === "play") {
+      this.#syncHash("replace", true);
+    }
+
+    if (monthChanged) {
+      void this.#refreshMonthStatuses(year, month);
+    }
+  }
+
+  #handleDateSelect = (e: CustomEvent<DateSelectDetail>): void => {
+    this.#openDate(e.detail.date, true);
   };
 
   #handleMonthChange = (e: CustomEvent<MonthChangeDetail>): void => {
@@ -322,81 +233,149 @@ export class ConnexionsApp extends LitElement {
     void this.#refreshStats(this.activeGameId);
   };
 
-  #toggleCalendar = (): void => {
-    this.calendarOpen = !this.calendarOpen;
+  #backToHub = (): void => {
+    this.mobileView = "hub";
+    this.#syncHash("replace", false);
   };
+
+  #stepDate(direction: -1 | 1): void {
+    const activeGame = getGameDefinition(this.activeGameId);
+    const deltaDays = activeGame.cadence === "weekly" ? direction * 7 : direction;
+    const maxDate = activeGame.cadence === "weekly" ? getLatestWednesday() : getTodayString();
+    const candidate = shiftIsoDate(this.selectedDate, deltaDays);
+    if (direction > 0 && candidate > maxDate) return;
+    this.#openDate(candidate, false);
+  }
+
+  #stepPrev = (): void => {
+    this.#stepDate(-1);
+  };
+
+  #stepNext = (): void => {
+    this.#stepDate(1);
+  };
+
+  #renderActiveGame(): TemplateResult {
+    switch (this.activeGameId) {
+      case "daily-connections":
+        return html`<connections-game .date=${this.selectedDate}></connections-game>`;
+      case "daily-four-by-three":
+        return html`<four-by-three-game .date=${this.selectedDate}></four-by-three-game>`;
+      case "weekly-connections":
+        return html`<connections-3x3-game .date=${this.selectedDate}></connections-3x3-game>`;
+      case "weekly-wordle":
+        return html`<wordle-in-one-game .date=${this.selectedDate}></wordle-in-one-game>`;
+      default:
+        return html`<connections-game .date=${this.selectedDate}></connections-game>`;
+    }
+  }
 
   override render(): TemplateResult {
     const activeGame = getGameDefinition(this.activeGameId);
-    const footerMeta =
+    const maxDate = activeGame.cadence === "weekly" ? getLatestWednesday() : getTodayString();
+    const canStepNext = this.selectedDate < maxDate;
+    const statsMeta =
       this.gameStats.played > 0
         ? `Played ${this.gameStats.played} · Won ${this.gameStats.won} · ${this.gameStats.winRate}%`
         : activeGame.description;
 
     return html`
-      <div class="shell">
-        <header class="top-bar">
-          <h1 class="brand">Connexions</h1>
-          <button
-            type="button"
-            class="header-action"
-            aria-expanded=${this.calendarOpen ? "true" : "false"}
-            @click=${this.#toggleCalendar}
-          >
-            ${this.calendarOpen ? "Hide Archive" : "Archive"}
-          </button>
-        </header>
+      <div
+        class=${classMap({
+          "app-layout": true,
+          "app-layout--hub": this.mobileView === "hub",
+          "app-layout--play": this.mobileView === "play",
+        })}
+      >
+        <aside class="hub-pane" aria-label="Game archive and selection">
+          <header class="brand-bar">
+            <h1 class="brand">Connexions</h1>
+            <span class="brand-meta">
+              ${activeGame.cadence === "weekly" ? "Weekly" : "Daily"}
+            </span>
+          </header>
 
-        ${
-          GAME_REGISTRY.length > 1
-            ? html`
-                <nav class="game-switcher" aria-label="Games">
-                  ${GAME_REGISTRY.map(
-                    (game) => html`
-                      <button
-                        type="button"
-                        class="game-tab ${game.id === this.activeGameId ? "game-tab--active" : ""}"
-                        aria-current=${game.id === this.activeGameId ? "page" : "false"}
-                        @click=${() => this.#selectGame(game.id)}
-                      >
-                        ${game.label}
-                      </button>
-                    `,
-                  )}
-                </nav>
-              `
-            : null
-        }
-
-        <main class="workspace">
           ${
-            this.calendarOpen
+            GAME_REGISTRY.length > 1
               ? html`
-                  <section class="calendar-section" aria-label="Puzzle archive">
-                    <puzzle-calendar
-                      .mode=${activeGame.cadence}
-                      .selectedDate=${this.selectedDate}
-                      .dayStatuses=${this.dayStatuses}
-                      @date-select=${this.#handleDateSelect}
-                      @month-change=${this.#handleMonthChange}
-                    ></puzzle-calendar>
-                  </section>
+                  <nav class="game-switcher" aria-label="Games">
+                    ${GAME_REGISTRY.map(
+                      (game) => html`
+                        <button
+                          type="button"
+                          class=${classMap({
+                            "game-tab": true,
+                            "game-tab--active": game.id === this.activeGameId,
+                          })}
+                          aria-current=${game.id === this.activeGameId ? "page" : "false"}
+                          @click=${() => this.#selectGame(game.id)}
+                        >
+                          ${game.label}
+                        </button>
+                      `,
+                    )}
+                  </nav>
                 `
-              : null
+              : nothing
           }
 
-          <section
-            id="game-host"
-            class="game-host"
-            aria-label=${activeGame.label}
-            @game-progress=${this.#handleGameProgress}
-          ></section>
-        </main>
+          <section aria-label="Puzzle archive">
+            <puzzle-calendar
+              .mode=${activeGame.cadence}
+              .selectedDate=${this.selectedDate}
+              .dayStatuses=${this.dayStatuses}
+              @date-select=${this.#handleDateSelect}
+              @month-change=${this.#handleMonthChange}
+            ></puzzle-calendar>
+          </section>
 
-        <footer class="footer">
-          <span>${activeGame.label}</span>
-          <span>${footerMeta}</span>
-        </footer>
+          <footer class="hub-footer">
+            <span>${activeGame.label}</span>
+            <span>${statsMeta}</span>
+          </footer>
+        </aside>
+
+        <main class="play-pane" aria-label=${activeGame.label}>
+          <div class="play-topbar">
+            <button
+              type="button"
+              class="action-btn action-btn--subtle play-back"
+              @click=${this.#backToHub}
+            >
+              &larr; Archive
+            </button>
+
+            <div class="play-context">
+              <h2 class="play-game-title">${activeGame.label}</h2>
+              <p class="play-game-sub">${activeGame.description}</p>
+            </div>
+
+            <div class="date-stepper" role="group" aria-label="Navigate puzzle dates">
+              <button
+                type="button"
+                class="action-btn action-btn--subtle action-btn--icon"
+                aria-label=${activeGame.cadence === "weekly" ? "Previous week" : "Previous day"}
+                @click=${this.#stepPrev}
+              >
+                &lsaquo;
+              </button>
+              <span class="stepper-date">${this.selectedDate}</span>
+              <button
+                type="button"
+                class="action-btn action-btn--subtle action-btn--icon"
+                aria-label=${activeGame.cadence === "weekly" ? "Next week" : "Next day"}
+                ?disabled=${!canStepNext}
+                @click=${this.#stepNext}
+              >
+                &rsaquo;
+              </button>
+            </div>
+          </div>
+
+          <section class="game-stage" @game-progress=${this.#handleGameProgress}>
+            ${this.#renderActiveGame()}
+          </section>
+        </main>
       </div>
     `;
   }

@@ -6,11 +6,10 @@ import {
   fetchAllConnectionsBotBranchesFromSource,
   fetchConnectionsBotSummaryFromSource,
 } from "../lib/connections-bot.ts";
-import { fromBase64, padNums, toBase64 } from "../lib/utils.ts";
+import { formatRawConnectionsPuzzle, fromBase64, padNums, toBase64 } from "../lib/utils.ts";
 import type {
   ArchiveTarget,
   FourByThreePuzzle,
-  Puzzle,
   RawBonusWeekResponse,
   RawFourByThreeCategoryOrderResponse,
   RawFourByThreeDecoded,
@@ -118,12 +117,13 @@ const generateSqlForDate = async (
     const res = await fetchWithRetry(`${NYT_SVC_BASE}connections/v2/${dateStr}.json`, {});
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const raw = (await res.json()) as RawSourcePuzzle;
-    const sourceId = Number.parseInt(String(raw.id), 10);
+    const formatted = formatRawConnectionsPuzzle(raw, dateStr);
+    const sourceId = formatted.sourceId;
+    const pDate = sqlLiteral(formatted.printDate);
     const statements: string[] = [
-      `INSERT OR IGNORE INTO puzzles (print_date, source_id, author) VALUES (${sqlLiteral(raw.print_date || dateStr)}, ${sqlLiteral(sourceId)}, ${sqlLiteral(raw.editor ?? "")});`,
+      `INSERT OR IGNORE INTO puzzles (print_date, source_id, author) VALUES (${pDate}, ${sqlLiteral(sourceId)}, ${sqlLiteral(raw.editor ?? "")});`,
     ];
     raw.categories.forEach((cat, difficulty) => {
-      const pDate = sqlLiteral(raw.print_date || dateStr);
       statements.push(
         `INSERT OR IGNORE INTO categories (puzzle_id, difficulty, title) SELECT id, ${difficulty}, ${sqlLiteral(toBase64(cat.title))} FROM puzzles WHERE print_date = ${pDate} AND NOT EXISTS (SELECT 1 FROM categories c WHERE c.puzzle_id = puzzles.id AND c.difficulty = ${difficulty});`,
       );
@@ -133,6 +133,9 @@ const generateSqlForDate = async (
         );
       }
     });
+    statements.push(
+      `INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES ('connections', ${pDate}, ${sqlLiteral(String(sourceId))}, ${sqlLiteral(JSON.stringify(formatted))});`,
+    );
     return { statements, details: `source_id=${sourceId}` };
   }
 
@@ -157,30 +160,7 @@ const generateSqlForDate = async (
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const raw = (await res.json()) as RawSourcePuzzle;
-      const puzzleId = Number.parseInt(String(raw.id), 10);
-      let nextCardId = 1;
-      const formatted: Puzzle = {
-        id: puzzleId,
-        printDate: raw.print_date || dateStr,
-        sourceId: puzzleId,
-        author: raw.editor ?? "",
-        categories: raw.categories.map((cat, idx) => {
-          const categoryId = idx + 1;
-          return {
-            id: categoryId,
-            puzzleId,
-            hintCardId: null,
-            difficulty: idx,
-            title: toBase64(cat.title),
-            cards: cat.cards.map((card) => ({
-              id: nextCardId++,
-              categoryId,
-              position: card.position,
-              content: toBase64(card.content),
-            })),
-          };
-        }),
-      };
+      const formatted = formatRawConnectionsPuzzle(raw, dateStr);
       return {
         statements: [
           `INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES (${sqlLiteral(game)}, ${sqlLiteral(dateStr)}, ${sqlLiteral(entry.slug)}, ${sqlLiteral(JSON.stringify(formatted))});`,

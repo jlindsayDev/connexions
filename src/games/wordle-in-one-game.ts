@@ -1,7 +1,10 @@
-import { css, html, type PropertyDeclarations, type TemplateResult } from "lit";
+import { html, nothing, type PropertyDeclarations, type TemplateResult } from "lit";
+import { classMap } from "lit/directives/class-map.js";
 import { fetchWordleInOnePuzzle } from "../lib/client.ts";
 import * as db from "../lib/db.ts";
 import { fromBase64 } from "../lib/utils.ts";
+import { cssSheet, sharedStyles } from "../styles/index.ts";
+import wordleCss from "../styles/wordle-in-one.css?inline";
 import {
   type GameId,
   type PlayRecord,
@@ -10,7 +13,7 @@ import {
   type WordleInOnePuzzle,
   type WordleInOneRoundAttempt,
 } from "../types.ts";
-import { AsyncLoaderController, GameElement, gameBaseStyles } from "./base.ts";
+import { AsyncLoaderController, GameElement } from "./base.ts";
 
 type LetterState = "correct" | "present" | "absent" | "empty";
 
@@ -67,6 +70,8 @@ const evaluateWord = (guess: string, solution: string): LetterState[] => {
 export class WordleInOneGame extends GameElement {
   readonly gameId: GameId = "weekly-wordle";
 
+  static override styles = [sharedStyles, cssSheet(wordleCss)];
+
   static override properties: PropertyDeclarations = {
     rounds: { state: true },
     currentRound: { state: true },
@@ -85,308 +90,6 @@ export class WordleInOneGame extends GameElement {
   #puzzle: WordleInOnePuzzle | null = null;
   #solutions: string[] = [];
   #startedAt: string | null = null;
-
-  static override styles = [
-    gameBaseStyles,
-    css`
-      .board {
-        display: flex;
-        flex-direction: column;
-        gap: 1rem;
-      }
-
-      .meta-bar {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 0.75rem;
-        font-size: 0.85rem;
-        color: var(--text-muted);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .meta-date {
-        font-weight: 700;
-        color: var(--text-primary);
-      }
-
-      .round-nav {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 0.375rem;
-      }
-
-      .round-step {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.25rem;
-        min-height: 40px;
-        padding: 0.25rem 0.5rem;
-        border-radius: var(--radius-md);
-        border: 1px solid var(--border-hairline);
-        background: var(--bg-canvas);
-        color: var(--text-muted);
-        font: inherit;
-        font-size: 0.8rem;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-        cursor: pointer;
-        transition:
-          background-color 150ms ease,
-          border-color 150ms ease,
-          color 150ms ease;
-      }
-
-      .round-step:hover {
-        background: var(--bg-surface-hover);
-      }
-
-      .round-step:focus-visible {
-        outline: 2px solid var(--focus-ring);
-        outline-offset: 2px;
-      }
-
-      .round-step--active {
-        border-color: var(--accent-bg);
-        color: var(--text-primary);
-        background: var(--bg-surface);
-      }
-
-      .round-step--solved {
-        background: var(--wordle-correct-bg);
-        border-color: var(--wordle-correct-bg);
-        color: var(--wordle-correct-text);
-      }
-
-      .round-step--missed {
-        background: var(--wordle-absent-bg);
-        border-color: var(--wordle-absent-bg);
-        color: var(--wordle-absent-text);
-      }
-
-      .rows {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.5rem;
-      }
-
-      .row-label {
-        font-size: 0.75rem;
-        font-weight: 600;
-        color: var(--text-muted);
-      }
-
-      .letter-row {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(48px, 60px));
-        gap: 0.45rem;
-      }
-
-      .tile {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        aspect-ratio: 1;
-        border-radius: var(--radius-md);
-        border: 1.5px solid var(--border-hairline);
-        background: var(--bg-canvas);
-        color: var(--text-primary);
-        font-size: 1.5rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        user-select: none;
-        transition:
-          transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
-          background-color 150ms ease,
-          border-color 150ms ease;
-      }
-
-      .tile--filled {
-        border-color: var(--border-strong);
-      }
-
-      .tile--correct {
-        background: var(--wordle-correct-bg);
-        border-color: var(--wordle-correct-bg);
-        color: var(--wordle-correct-text);
-      }
-
-      .tile--present {
-        background: var(--wordle-present-bg);
-        border-color: var(--wordle-present-bg);
-        color: var(--wordle-present-text);
-      }
-
-      .tile--absent {
-        background: var(--wordle-absent-bg);
-        border-color: var(--wordle-absent-bg);
-        color: var(--wordle-absent-text);
-      }
-
-      .feedback {
-        min-height: 1.5rem;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.9rem;
-        font-weight: 600;
-        text-align: center;
-        color: var(--text-primary);
-      }
-
-      .round-actions {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.5rem;
-      }
-
-      .keyboard {
-        display: flex;
-        flex-direction: column;
-        gap: 0.375rem;
-        padding-top: 0.25rem;
-      }
-
-      .key-row {
-        display: flex;
-        justify-content: center;
-        gap: 0.3rem;
-      }
-
-      .key {
-        flex: 1 1 0;
-        max-width: 44px;
-        min-height: 46px;
-        padding: 0 0.25rem;
-        border: 0;
-        border-radius: 8px;
-        background: var(--bg-surface);
-        color: var(--text-primary);
-        font: inherit;
-        font-size: 0.85rem;
-        font-weight: 700;
-        cursor: pointer;
-        user-select: none;
-        transition:
-          transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
-          background-color 150ms ease,
-          opacity 150ms ease;
-      }
-
-      .key--wide {
-        flex: 1.5 1 0;
-        max-width: 68px;
-        font-size: 0.78rem;
-      }
-
-      .key:hover:not(:disabled) {
-        background: var(--bg-surface-hover);
-      }
-
-      .key:active:not(:disabled) {
-        transform: scale(0.95);
-      }
-
-      .key:focus-visible {
-        outline: 2px solid var(--focus-ring);
-        outline-offset: 2px;
-      }
-
-      .key:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
-      }
-
-      .key--correct {
-        background: var(--wordle-correct-bg);
-        color: var(--wordle-correct-text);
-      }
-
-      .key--present {
-        background: var(--wordle-present-bg);
-        color: var(--wordle-present-text);
-      }
-
-      .key--absent {
-        background: var(--wordle-absent-bg);
-        color: var(--wordle-absent-text);
-      }
-
-      .summary {
-        display: flex;
-        flex-direction: column;
-        gap: 0.75rem;
-        padding-top: 1rem;
-        border-top: 1px solid var(--border-hairline);
-      }
-
-      .summary-header {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 0.75rem;
-      }
-
-      .summary-title {
-        margin: 0;
-        font-size: 1rem;
-        font-weight: 700;
-      }
-
-      .summary-score {
-        font-size: 0.9rem;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
-      }
-
-      .summary-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.4rem;
-      }
-
-      .summary-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-        padding: 0.5rem 0.75rem;
-        border-radius: var(--radius-md);
-        background: var(--bg-surface);
-        font-size: 0.85rem;
-        font-variant-numeric: tabular-nums;
-      }
-
-      .summary-words {
-        font-weight: 700;
-        letter-spacing: 0.04em;
-      }
-
-      .reset-confirm {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        padding: 0.75rem 1rem;
-        border-radius: var(--radius-md);
-        border: 1px solid var(--border-hairline);
-        background: var(--bg-surface);
-        font-size: 0.875rem;
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .round-step,
-        .tile,
-        .key {
-          transition: none;
-        }
-      }
-    `,
-  ];
 
   constructor() {
     super();
@@ -414,8 +117,10 @@ export class WordleInOneGame extends GameElement {
     this.#startedAt = null;
 
     const loaded = await this.#loader.run(async () => {
-      const puzzle = await fetchWordleInOnePuzzle(date);
-      const play = await db.getPlay<WordleInOnePlayState>(this.gameId, date);
+      const [puzzle, play] = await Promise.all([
+        fetchWordleInOnePuzzle(date),
+        db.getPlay<WordleInOnePlayState>(this.gameId, date),
+      ]);
       return { puzzle, play };
     });
 
@@ -509,10 +214,9 @@ export class WordleInOneGame extends GameElement {
     const guess = this.currentInput.toUpperCase();
     const solved = guess === solution;
 
-    const nextRounds = this.rounds.map((r, idx) =>
+    this.rounds = this.rounds.map((r, idx) =>
       idx === this.currentRound ? { ...r, guess, solved } : r,
     );
-    this.rounds = nextRounds;
     this.currentInput = "";
     this.feedback = solved ? "Solved in one!" : `Answer: ${solution}`;
 
@@ -565,7 +269,15 @@ export class WordleInOneGame extends GameElement {
     this.confirmingReset = false;
   }
 
-  async #confirmReset(): Promise<void> {
+  #requestReset = (): void => {
+    this.confirmingReset = true;
+  };
+
+  #cancelReset = (): void => {
+    this.confirmingReset = false;
+  };
+
+  #confirmReset = async (): Promise<void> => {
     if (!this.#puzzle) return;
     await db.deletePlay(this.gameId, this.date);
 
@@ -585,7 +297,11 @@ export class WordleInOneGame extends GameElement {
       maxScore: this.rounds.length,
       won: false,
     });
-  }
+  };
+
+  #retryLoad = (): void => {
+    void this.loadDate(this.date);
+  };
 
   #getKeyboardStates(
     startWord: string,
@@ -605,19 +321,15 @@ export class WordleInOneGame extends GameElement {
     };
 
     apply(startWord, evaluateWord(startWord, solution));
-    if (guess) {
-      apply(guess, evaluateWord(guess, solution));
-    }
+    if (guess) apply(guess, evaluateWord(guess, solution));
     return map;
   }
 
   override render(): TemplateResult {
     if (!this.date) {
-      return html`
-        <div class="state-panel">
-          <p class="state-message">Choose a Wednesday edition from the archive to start playing.</p>
-        </div>
-      `;
+      return this.renderEmptyDateState(
+        "Choose a Wednesday edition from the archive to start playing.",
+      );
     }
 
     if (this.#loader.status === "loading" || this.#loader.status === "idle") {
@@ -627,9 +339,7 @@ export class WordleInOneGame extends GameElement {
     if (this.#loader.status === "error" || !this.#puzzle || this.rounds.length === 0) {
       return this.renderErrorState(
         this.#loader.errorMessage || `No Wordle in 1 edition available for ${this.date}.`,
-        () => {
-          void this.loadDate(this.date);
-        },
+        this.#retryLoad,
       );
     }
 
@@ -644,32 +354,41 @@ export class WordleInOneGame extends GameElement {
     const allCompleted = attempts === this.rounds.length;
     const nextUnplayedIndex = this.rounds.findIndex((r) => r.guess === null);
 
+    const feedbackText =
+      this.feedback ||
+      (round.guess
+        ? round.solved
+          ? "Solved in one!"
+          : `Answer: ${solution}`
+        : this.#puzzle.tagline);
+    const feedbackTone = round.guess && round.solved ? "success" : round.guess ? "info" : "neutral";
+
     return html`
       <div class="board">
-        <div class="meta-bar">
-          <span class="meta-date">${this.#puzzle.printDate}</span>
-          <span>
-            ${this.#puzzle.author ? `${this.#puzzle.author} · ` : ""}Round ${this.currentRound + 1}
-            of ${this.rounds.length} · ${score}/${this.rounds.length}
-          </span>
-        </div>
+        ${this.renderMetaBar(
+          this.#puzzle.printDate,
+          `${this.#puzzle.author ? `${this.#puzzle.author} · ` : ""}Round ${this.currentRound + 1} of ${this.rounds.length} · ${score}/${this.rounds.length}`,
+        )}
 
         <div class="round-nav" role="tablist" aria-label="Puzzle rounds">
           ${this.rounds.map((r, idx) => {
             const isActive = idx === this.currentRound;
-            const statusClass =
-              r.guess === null ? "" : r.solved ? "round-step--solved" : "round-step--missed";
             const glyph = r.guess === null ? "" : r.solved ? "✓" : "×";
             return html`
               <button
                 type="button"
                 role="tab"
-                class="round-step ${statusClass} ${isActive ? "round-step--active" : ""}"
+                class=${classMap({
+                  "round-step": true,
+                  "round-step--active": isActive,
+                  "round-step--solved": r.guess !== null && r.solved,
+                  "round-step--missed": r.guess !== null && !r.solved,
+                })}
                 aria-selected=${isActive ? "true" : "false"}
                 @click=${() => this.#selectRound(idx)}
               >
                 <span>R${idx + 1}</span>
-                ${glyph ? html`<span aria-hidden="true">${glyph}</span>` : null}
+                ${glyph ? html`<span aria-hidden="true">${glyph}</span>` : nothing}
               </button>
             `;
           })}
@@ -708,21 +427,11 @@ export class WordleInOneGame extends GameElement {
           </div>
         </div>
 
-        <div class="feedback" role="status" aria-live="polite">
-          ${
-            this.feedback ||
-            (round.guess
-              ? round.solved
-                ? "Solved in one!"
-                : `Answer: ${solution}`
-              : this.#puzzle.tagline)
-          }
-        </div>
-
+        ${this.renderFeedback({ text: feedbackText, tone: feedbackTone })}
         ${
           round.guess !== null && nextUnplayedIndex >= 0
             ? html`
-                <div class="round-actions">
+                <div class="controls">
                   <button
                     type="button"
                     class="action-btn action-btn--primary"
@@ -732,7 +441,7 @@ export class WordleInOneGame extends GameElement {
                   </button>
                 </div>
               `
-            : null
+            : nothing
         }
         ${
           round.guess === null
@@ -761,7 +470,7 @@ export class WordleInOneGame extends GameElement {
                   )}
                 </div>
               `
-            : null
+            : nothing
         }
         ${
           allCompleted
@@ -783,14 +492,8 @@ export class WordleInOneGame extends GameElement {
                       `,
                     )}
                   </div>
-                  <div class="round-actions">
-                    <button
-                      type="button"
-                      class="action-btn"
-                      @click=${() => {
-                        this.confirmingReset = true;
-                      }}
-                    >
+                  <div class="controls">
+                    <button type="button" class="action-btn" @click=${this.#requestReset}>
                       Play Again
                     </button>
                   </div>
@@ -798,44 +501,22 @@ export class WordleInOneGame extends GameElement {
               `
             : attempts > 0
               ? html`
-                  <div class="round-actions">
-                    <button
-                      type="button"
-                      class="action-btn"
-                      @click=${() => {
-                        this.confirmingReset = true;
-                      }}
-                    >
+                  <div class="controls">
+                    <button type="button" class="action-btn" @click=${this.#requestReset}>
                       Reset Edition
                     </button>
                   </div>
                 `
-              : null
+              : nothing
         }
         ${
           this.confirmingReset
-            ? html`
-                <div class="reset-confirm" role="alertdialog" aria-label="Confirm puzzle reset">
-                  <span>Clear saved rounds for this edition?</span>
-                  <button
-                    type="button"
-                    class="action-btn action-btn--danger"
-                    @click=${() => void this.#confirmReset()}
-                  >
-                    Confirm Reset
-                  </button>
-                  <button
-                    type="button"
-                    class="action-btn"
-                    @click=${() => {
-                      this.confirmingReset = false;
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              `
-            : null
+            ? this.renderResetConfirm(
+                "Clear saved rounds for this edition?",
+                this.#confirmReset,
+                this.#cancelReset,
+              )
+            : nothing
         }
       </div>
     `;
