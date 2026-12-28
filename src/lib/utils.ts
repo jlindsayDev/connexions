@@ -15,6 +15,37 @@ export const padNums = (...ns: number[]): string =>
 export const padDate = (date: Date): string =>
   padNums(date.getFullYear(), date.getMonth(), date.getDate());
 
+export const getTodayString = (): string => {
+  const now = new Date();
+  return padNums(now.getFullYear(), now.getMonth() + 1, now.getDate());
+};
+
+/**
+ * NYT weekly bonus puzzles drop every Wednesday (day index 3).
+ * Returns the most recent Wednesday on or before `reference` as YYYY-MM-DD.
+ */
+export const getLatestWednesday = (reference = new Date()): string => {
+  const d = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate());
+  const offset = (d.getDay() - 3 + 7) % 7;
+  d.setDate(d.getDate() - offset);
+  return padNums(d.getFullYear(), d.getMonth() + 1, d.getDate());
+};
+
+/**
+ * Returns all Wednesday dates in the given year and 0-indexed month as YYYY-MM-DD strings.
+ */
+export const getWednesdaysInMonth = (year: number, month: number): string[] => {
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const wednesdays: string[] = [];
+  for (let day = 1; day <= daysInMonth; day++) {
+    const d = new Date(year, month, day);
+    if (d.getDay() === 3) {
+      wednesdays.push(padNums(year, month + 1, day));
+    }
+  }
+  return wednesdays;
+};
+
 export const getNextDate = (date: Date, skip = 0): Date =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1 + skip);
 

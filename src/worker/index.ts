@@ -1,4 +1,11 @@
-import { fetchOrInsertPuzzle, insertPuzzles, puzzleIterator } from "../lib/api.ts";
+import {
+  fetchOrInsertConnections3x3,
+  fetchOrInsertFourByThree,
+  fetchOrInsertPuzzle,
+  fetchOrInsertWordleInOne,
+  insertPuzzles,
+  puzzleIterator,
+} from "../lib/api.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -26,6 +33,19 @@ const withCors = (response: Response): Response => {
   });
 };
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const invalidDateResponse = (date: string): Response =>
+  withCors(
+    Response.json(
+      {
+        message: `Invalid date format: ${date}`,
+        error: "Expected YYYY-MM-DD",
+      },
+      { status: 400 },
+    ),
+  );
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -39,6 +59,9 @@ export default {
 
       if (request.method === "GET") {
         const date = decodeURIComponent(puzzleMatch[1]);
+        if (!ISO_DATE_RE.test(date)) {
+          return invalidDateResponse(date);
+        }
         try {
           const puzzleResponse = await fetchOrInsertPuzzle(env.DB, date);
           return withCors(Response.json(puzzleResponse[0]));
@@ -57,6 +80,66 @@ export default {
 
       if (request.method === "POST") {
         return withCors(new Response(null, { status: 405 }));
+      }
+    }
+
+    const bonusMatch = pathname.match(/^\/bonus\/(connections-3x3|wordle-in-one)\/([^/]+)$/);
+    if (bonusMatch) {
+      if (request.method === "OPTIONS") {
+        return handleOptions("GET, OPTIONS");
+      }
+
+      if (request.method === "GET") {
+        const game = bonusMatch[1];
+        const date = decodeURIComponent(bonusMatch[2]);
+        if (!ISO_DATE_RE.test(date)) {
+          return invalidDateResponse(date);
+        }
+        try {
+          const puzzle =
+            game === "connections-3x3"
+              ? await fetchOrInsertConnections3x3(env.DB, date)
+              : await fetchOrInsertWordleInOne(env.DB, date);
+          return withCors(Response.json(puzzle));
+        } catch (e) {
+          return withCors(
+            Response.json(
+              {
+                message: `Failed to get ${game} for ${date}`,
+                error: e instanceof Error ? e.message : String(e),
+              },
+              { status: 400 },
+            ),
+          );
+        }
+      }
+    }
+
+    const fourByThreeMatch = pathname.match(/^\/four-by-three\/([^/]+)$/);
+    if (fourByThreeMatch) {
+      if (request.method === "OPTIONS") {
+        return handleOptions("GET, OPTIONS");
+      }
+
+      if (request.method === "GET") {
+        const date = decodeURIComponent(fourByThreeMatch[1]);
+        if (!ISO_DATE_RE.test(date)) {
+          return invalidDateResponse(date);
+        }
+        try {
+          const puzzle = await fetchOrInsertFourByThree(env.DB, date);
+          return withCors(Response.json(puzzle));
+        } catch (e) {
+          return withCors(
+            Response.json(
+              {
+                message: `Failed to get Four by Three for ${date}`,
+                error: e instanceof Error ? e.message : String(e),
+              },
+              { status: 400 },
+            ),
+          );
+        }
       }
     }
 

@@ -1,7 +1,15 @@
-import { css, html, LitElement, type PropertyValues, type TemplateResult } from "lit";
-import { padNums } from "../lib/utils.ts";
+import {
+  css,
+  html,
+  LitElement,
+  type PropertyDeclarations,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
+import { getLatestWednesday, getTodayString, getWednesdaysInMonth, padNums } from "../lib/utils.ts";
 import {
   type DateSelectDetail,
+  type DayStatusInfo,
   type DayStatusMap,
   type GameCadence,
   PuzzleStatus,
@@ -14,19 +22,34 @@ export interface MonthChangeDetail {
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
-const getTodayString = (): string => {
-  const now = new Date();
-  return padNums(now.getFullYear(), now.getMonth() + 1, now.getDate());
+const formatWednesdayLabel = (isoDate: string): string => {
+  const [y, m, d] = isoDate.split("-").map((part) => Number.parseInt(part, 10));
+  const date = new Date(y, m - 1, d);
+  return date.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
 };
 
-const getWeekStartDateString = (year: number, month: number, day: number): string => {
-  const date = new Date(year, month, day);
-  date.setDate(date.getDate() - date.getDay());
-  return padNums(date.getFullYear(), date.getMonth() + 1, date.getDate());
+const formatWeeklyStatus = (info: DayStatusInfo | undefined): string => {
+  if (!info || info.status === PuzzleStatus.NotAttempted) {
+    return "Unplayed";
+  }
+
+  const hasScore = info.score !== undefined && info.maxScore !== undefined && info.maxScore > 0;
+  const scorePart = hasScore ? ` · ${info.score}/${info.maxScore}` : "";
+
+  if (info.status === PuzzleStatus.Completed) {
+    const label = info.won === false ? "Finished" : "✓ Solved";
+    return `${label}${scorePart}`;
+  }
+
+  return `In progress${scorePart}`;
 };
 
 export class PuzzleCalendar extends LitElement {
-  static override properties = {
+  static override properties: PropertyDeclarations = {
     mode: { type: String },
     selectedDate: { type: String, attribute: "selected-date" },
     dayStatuses: { attribute: false },
@@ -103,7 +126,8 @@ export class PuzzleCalendar extends LitElement {
     }
 
     .nav-btn:focus-visible,
-    .day:focus-visible {
+    .day:focus-visible,
+    .week-row:focus-visible {
       outline: 2px solid var(--focus-ring);
       outline-offset: 2px;
     }
@@ -159,11 +183,6 @@ export class PuzzleCalendar extends LitElement {
       font-weight: 700;
     }
 
-    .day--in-week {
-      background: var(--bg-surface);
-      border-color: var(--border-strong);
-    }
-
     .day--selected {
       background: var(--accent-bg);
       border-color: var(--accent-bg);
@@ -192,6 +211,105 @@ export class PuzzleCalendar extends LitElement {
       opacity: 0.6;
     }
 
+    .weekly-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    .week-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      width: 100%;
+      min-height: 48px;
+      padding: 0.65rem 0.875rem;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font: inherit;
+      text-align: left;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      transition:
+        background-color 150ms ease,
+        border-color 150ms ease,
+        transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .week-row:hover {
+      background: var(--bg-surface-hover);
+    }
+
+    .week-row:active {
+      transform: scale(0.99);
+    }
+
+    .week-row--current {
+      border-color: var(--border-strong);
+    }
+
+    .week-row--selected {
+      background: var(--accent-bg);
+      border-color: var(--accent-bg);
+      color: var(--accent-text);
+    }
+
+    .week-row--selected:hover {
+      background: var(--accent-bg);
+      opacity: 0.94;
+    }
+
+    .week-primary {
+      display: flex;
+      align-items: baseline;
+      gap: 0.5rem;
+      min-width: 0;
+    }
+
+    .week-date {
+      font-size: 0.9rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .week-index {
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .week-row--selected .week-index,
+    .week-row--selected .week-status {
+      color: var(--accent-text);
+      opacity: 0.86;
+    }
+
+    .week-status {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+      text-align: right;
+    }
+
+    .week-status--solved {
+      color: var(--status-success);
+    }
+
+    .week-status--progress {
+      color: var(--text-primary);
+    }
+
+    .week-row--selected .week-status--solved,
+    .week-row--selected .week-status--progress {
+      color: var(--accent-text);
+      opacity: 0.95;
+    }
+
     .legend {
       display: flex;
       align-items: center;
@@ -210,7 +328,8 @@ export class PuzzleCalendar extends LitElement {
 
     @media (prefers-reduced-motion: reduce) {
       .nav-btn,
-      .day {
+      .day,
+      .week-row {
         transition: none;
       }
     }
@@ -271,24 +390,17 @@ export class PuzzleCalendar extends LitElement {
     this.#emitMonthChange();
   };
 
-  #jumpToToday = (): void => {
-    const now = new Date();
-    this.year = now.getFullYear();
-    this.month = now.getMonth();
+  #jumpToCurrent = (): void => {
+    const targetDate = this.mode === "weekly" ? getLatestWednesday() : getTodayString();
+    const [y, m] = targetDate.split("-").map((part) => Number.parseInt(part, 10));
+    this.year = y;
+    this.month = m - 1;
     this.#emitMonthChange();
-    const today =
-      this.mode === "weekly"
-        ? getWeekStartDateString(this.year, this.month, now.getDate())
-        : padNums(this.year, this.month + 1, now.getDate());
-    this.#selectDate(today);
+    this.#selectDate(targetDate);
   };
 
   #selectDay(day: number): void {
-    const targetDate =
-      this.mode === "weekly"
-        ? getWeekStartDateString(this.year, this.month, day)
-        : padNums(this.year, this.month + 1, day);
-    this.#selectDate(targetDate);
+    this.#selectDate(padNums(this.year, this.month + 1, day));
   }
 
   #selectDate(date: string): void {
@@ -302,7 +414,7 @@ export class PuzzleCalendar extends LitElement {
     );
   }
 
-  #renderStatusIndicator(status: PuzzleStatus | undefined): TemplateResult | null {
+  #renderStatusIndicator(status: PuzzleStatus | undefined): TemplateResult {
     if (status === PuzzleStatus.Completed) {
       return html`<span class="status-mark" aria-hidden="true">✓</span>`;
     }
@@ -312,15 +424,103 @@ export class PuzzleCalendar extends LitElement {
     return html`<span class="status-mark" aria-hidden="true"></span>`;
   }
 
-  override render(): TemplateResult {
-    const firstDay = new Date(this.year, this.month, 1);
-    const firstDayIndex = firstDay.getDay();
-    const monthName = firstDay.toLocaleString("default", { month: "long" });
+  #renderDailyGrid(monthName: string): TemplateResult {
+    const firstDayIndex = new Date(this.year, this.month, 1).getDay();
     const daysInMonth = new Date(this.year, this.month + 1, 0).getDate();
     const todayStr = getTodayString();
 
     const emptySlots = Array.from({ length: firstDayIndex }, (_, idx) => idx);
     const days = Array.from({ length: daysInMonth }, (_, idx) => idx + 1);
+
+    return html`
+      <div class="grid" role="grid" aria-label="${monthName} ${this.year}">
+        ${WEEKDAYS.map((day) => html`<div class="dow" role="columnheader">${day}</div>`)}
+        ${emptySlots.map(() => html`<div aria-hidden="true"></div>`)}
+        ${days.map((day) => {
+          const dateStr = padNums(this.year, this.month + 1, day);
+          const isSelected = this.selectedDate === dateStr;
+          const isToday = dateStr === todayStr;
+          const status = this.dayStatuses[dateStr]?.status;
+
+          const statusLabel =
+            status === PuzzleStatus.Completed
+              ? ", completed"
+              : status === PuzzleStatus.InProgress
+                ? ", in progress"
+                : "";
+
+          const classes = ["day", isToday ? "day--today" : "", isSelected ? "day--selected" : ""]
+            .filter(Boolean)
+            .join(" ");
+
+          return html`
+            <button
+              type="button"
+              class=${classes}
+              aria-pressed=${isSelected ? "true" : "false"}
+              aria-label="${monthName} ${day}, ${this.year}${statusLabel}"
+              @click=${() => this.#selectDay(day)}
+            >
+              <span>${day}</span>
+              ${this.#renderStatusIndicator(status)}
+            </button>
+          `;
+        })}
+      </div>
+    `;
+  }
+
+  #renderWeeklyList(monthName: string): TemplateResult {
+    const wednesdays = getWednesdaysInMonth(this.year, this.month);
+    const currentWednesday = getLatestWednesday();
+
+    return html`
+      <div class="weekly-list" role="list" aria-label="${monthName} ${this.year} weekly editions">
+        ${wednesdays.map((dateStr, index) => {
+          const isSelected = this.selectedDate === dateStr;
+          const isCurrent = dateStr === currentWednesday;
+          const info = this.dayStatuses[dateStr];
+          const statusText = formatWeeklyStatus(info);
+
+          const statusClass =
+            info?.status === PuzzleStatus.Completed
+              ? "week-status week-status--solved"
+              : info?.status === PuzzleStatus.InProgress
+                ? "week-status week-status--progress"
+                : "week-status";
+
+          const rowClasses = [
+            "week-row",
+            isCurrent ? "week-row--current" : "",
+            isSelected ? "week-row--selected" : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+
+          return html`
+            <button
+              type="button"
+              role="listitem"
+              class=${rowClasses}
+              aria-pressed=${isSelected ? "true" : "false"}
+              aria-label="Week ${index + 1}, ${formatWednesdayLabel(dateStr)}, ${statusText}"
+              @click=${() => this.#selectDate(dateStr)}
+            >
+              <span class="week-primary">
+                <span class="week-date">${formatWednesdayLabel(dateStr)}</span>
+                <span class="week-index"> Week ${index + 1}${isCurrent ? " · Latest" : ""} </span>
+              </span>
+              <span class=${statusClass}>${statusText}</span>
+            </button>
+          `;
+        })}
+      </div>
+    `;
+  }
+
+  override render(): TemplateResult {
+    const firstDay = new Date(this.year, this.month, 1);
+    const monthName = firstDay.toLocaleString("default", { month: "long" });
 
     return html`
       <div class="calendar-wrap">
@@ -346,60 +546,15 @@ export class PuzzleCalendar extends LitElement {
 
           <h2 class="month-label">${monthName} ${this.year}</h2>
 
-          <button type="button" class="nav-btn" @click=${this.#jumpToToday}>Today</button>
+          <button type="button" class="nav-btn" @click=${this.#jumpToCurrent}>
+            ${this.mode === "weekly" ? "This Week" : "Today"}
+          </button>
         </div>
 
-        <div class="grid" role="grid" aria-label="${monthName} ${this.year}">
-          ${WEEKDAYS.map((day) => html`<div class="dow" role="columnheader">${day}</div>`)}
-          ${emptySlots.map(() => html`<div aria-hidden="true"></div>`)}
-          ${days.map((day) => {
-            const dateStr = padNums(this.year, this.month + 1, day);
-            const weekAnchor = getWeekStartDateString(this.year, this.month, day);
-            const isSelected =
-              this.mode === "weekly"
-                ? this.selectedDate === weekAnchor && dateStr === weekAnchor
-                : this.selectedDate === dateStr;
-            const isInSelectedWeek =
-              this.mode === "weekly" &&
-              Boolean(this.selectedDate) &&
-              weekAnchor === this.selectedDate;
-            const isToday = dateStr === todayStr;
-            const statusKey = this.mode === "weekly" ? weekAnchor : dateStr;
-            const status = this.dayStatuses[statusKey];
-
-            const statusLabel =
-              status === PuzzleStatus.Completed
-                ? ", completed"
-                : status === PuzzleStatus.InProgress
-                  ? ", in progress"
-                  : "";
-
-            const classes = [
-              "day",
-              isToday ? "day--today" : "",
-              isInSelectedWeek ? "day--in-week" : "",
-              isSelected ? "day--selected" : "",
-            ]
-              .filter(Boolean)
-              .join(" ");
-
-            return html`
-              <button
-                type="button"
-                class=${classes}
-                aria-pressed=${isSelected || isInSelectedWeek ? "true" : "false"}
-                aria-label="${monthName} ${day}, ${this.year}${statusLabel}"
-                @click=${() => this.#selectDay(day)}
-              >
-                <span>${day}</span>
-                ${this.#renderStatusIndicator(status)}
-              </button>
-            `;
-          })}
-        </div>
+        ${this.mode === "weekly" ? this.#renderWeeklyList(monthName) : this.#renderDailyGrid(monthName)}
 
         <div class="legend">
-          <span>${this.mode === "weekly" ? "Weekly edition" : "Daily archive"}</span>
+          <span>${this.mode === "weekly" ? "Weekly drops · Wednesdays" : "Daily archive"}</span>
           <div class="legend-items">
             <span>✓ Solved</span>
             <span aria-hidden="true">·</span>

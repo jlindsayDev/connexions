@@ -1,30 +1,61 @@
-import { css, html, LitElement, type PropertyValues, type TemplateResult } from "lit";
+import {
+  css,
+  html,
+  LitElement,
+  type PropertyDeclarations,
+  type PropertyValues,
+  type TemplateResult,
+} from "lit";
 import { DEFAULT_GAME_ID, GAME_REGISTRY, getGameDefinition } from "../games/registry.ts";
-import { fetchMonthStatuses } from "../lib/db.ts";
-import { padNums } from "../lib/utils.ts";
-import type { DateSelectDetail, DayStatusMap, GameId, GameProgressDetail } from "../types.ts";
+import { fetchGameStats, fetchMonthPlayStatuses } from "../lib/db.ts";
+import { getLatestWednesday, getTodayString } from "../lib/utils.ts";
+import type {
+  DateSelectDetail,
+  DayStatusMap,
+  GameCadence,
+  GameId,
+  GameProgressDetail,
+  GameStatsSummary,
+} from "../types.ts";
 import type { MonthChangeDetail } from "./calendar.ts";
 
-const formatToday = (): string => {
-  const now = new Date();
-  return padNums(now.getFullYear(), now.getMonth() + 1, now.getDate());
+const parseYearMonth = (isoDate: string): { year: number; month: number } => {
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  }
+  return {
+    year: Number.parseInt(match[1], 10),
+    month: Number.parseInt(match[2], 10) - 1,
+  };
+};
+
+const EMPTY_STATS: GameStatsSummary = {
+  played: 0,
+  completed: 0,
+  won: 0,
+  winRate: 0,
 };
 
 export class ConnexionsApp extends LitElement {
-  static override properties = {
+  static override properties: PropertyDeclarations = {
     activeGameId: { state: true },
     selectedDate: { state: true },
     calendarOpen: { state: true },
     dayStatuses: { state: true },
+    gameStats: { state: true },
   };
 
   declare activeGameId: GameId;
   declare selectedDate: string;
   declare calendarOpen: boolean;
   declare dayStatuses: DayStatusMap;
+  declare gameStats: GameStatsSummary;
 
   #viewedYear: number;
   #viewedMonth: number;
+  #selectedByCadence: Record<GameCadence, string>;
 
   static override styles = css`
     :host {
@@ -144,9 +175,11 @@ export class ConnexionsApp extends LitElement {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem;
+      flex-wrap: wrap;
+      gap: 0.5rem 0.75rem;
       font-size: 0.8rem;
       color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -159,18 +192,29 @@ export class ConnexionsApp extends LitElement {
 
   constructor() {
     super();
-    const now = new Date();
-    this.#viewedYear = now.getFullYear();
-    this.#viewedMonth = now.getMonth();
+    const today = getTodayString();
+    const latestWed = getLatestWednesday();
+    this.#selectedByCadence = {
+      daily: today,
+      weekly: latestWed,
+    };
+
+    const initialGame = getGameDefinition(DEFAULT_GAME_ID);
+    const initialDate = this.#selectedByCadence[initialGame.cadence];
+    const { year, month } = parseYearMonth(initialDate);
+
+    this.#viewedYear = year;
+    this.#viewedMonth = month;
     this.activeGameId = DEFAULT_GAME_ID;
-    this.selectedDate = formatToday();
+    this.selectedDate = initialDate;
     this.calendarOpen = true;
     this.dayStatuses = {};
+    this.gameStats = EMPTY_STATS;
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
-    void this.#refreshMonthStatuses(this.#viewedYear, this.#viewedMonth);
+    void this.#refreshGameData(this.activeGameId, this.#viewedYear, this.#viewedMonth);
   }
 
   protected override updated(changed: PropertyValues<this>): void {
@@ -179,13 +223,50 @@ export class ConnexionsApp extends LitElement {
     }
   }
 
-  async #refreshMonthStatuses(year: number, month: number): Promise<void> {
+  async #refreshGameData(gameId: GameId, year: number, month: number): Promise<void> {
     this.#viewedYear = year;
     this.#viewedMonth = month;
     try {
-      this.dayStatuses = await fetchMonthStatuses(year, month);
+      const [statuses, stats] = await Promise.all([
+        fetchMonthPlayStatuses(gameId, year, month),
+        fetchGameStats(gameId),
+      ]);
+      if (this.activeGameId === gameId) {
+        this.dayStatuses = statuses;
+        this.gameStats = stats;
+      }
     } catch {
-      this.dayStatuses = {};
+      if (this.activeGameId === gameId) {
+        this.dayStatuses = {};
+        this.gameStats = EMPTY_STATS;
+      }
+    }
+  }
+
+  async #refreshMonthStatuses(year: number, month: number): Promise<void> {
+    this.#viewedYear = year;
+    this.#viewedMonth = month;
+    const gameId = this.activeGameId;
+    try {
+      const statuses = await fetchMonthPlayStatuses(gameId, year, month);
+      if (this.activeGameId === gameId) {
+        this.dayStatuses = statuses;
+      }
+    } catch {
+      if (this.activeGameId === gameId) {
+        this.dayStatuses = {};
+      }
+    }
+  }
+
+  async #refreshStats(gameId: GameId): Promise<void> {
+    try {
+      const stats = await fetchGameStats(gameId);
+      if (this.activeGameId === gameId) {
+        this.gameStats = stats;
+      }
+    } catch {
+      // Keep previous stats on transient IndexedDB error.
     }
   }
 
@@ -205,7 +286,21 @@ export class ConnexionsApp extends LitElement {
     }
   }
 
+  #selectGame(nextId: GameId): void {
+    if (nextId === this.activeGameId) return;
+    const nextGame = getGameDefinition(nextId);
+    const nextDate = this.#selectedByCadence[nextGame.cadence];
+    const { year, month } = parseYearMonth(nextDate);
+
+    this.activeGameId = nextId;
+    this.selectedDate = nextDate;
+    this.dayStatuses = {};
+    void this.#refreshGameData(nextId, year, month);
+  }
+
   #handleDateSelect = (e: CustomEvent<DateSelectDetail>): void => {
+    const activeGame = getGameDefinition(this.activeGameId);
+    this.#selectedByCadence[activeGame.cadence] = e.detail.date;
     this.selectedDate = e.detail.date;
   };
 
@@ -214,10 +309,17 @@ export class ConnexionsApp extends LitElement {
   };
 
   #handleGameProgress = (e: CustomEvent<GameProgressDetail>): void => {
+    if (e.detail.gameId !== this.activeGameId) return;
     this.dayStatuses = {
       ...this.dayStatuses,
-      [e.detail.date]: e.detail.status,
+      [e.detail.date]: {
+        status: e.detail.status,
+        score: e.detail.score,
+        maxScore: e.detail.maxScore,
+        won: e.detail.won,
+      },
     };
+    void this.#refreshStats(this.activeGameId);
   };
 
   #toggleCalendar = (): void => {
@@ -226,6 +328,10 @@ export class ConnexionsApp extends LitElement {
 
   override render(): TemplateResult {
     const activeGame = getGameDefinition(this.activeGameId);
+    const footerMeta =
+      this.gameStats.played > 0
+        ? `Played ${this.gameStats.played} · Won ${this.gameStats.won} · ${this.gameStats.winRate}%`
+        : activeGame.description;
 
     return html`
       <div class="shell">
@@ -251,9 +357,7 @@ export class ConnexionsApp extends LitElement {
                         type="button"
                         class="game-tab ${game.id === this.activeGameId ? "game-tab--active" : ""}"
                         aria-current=${game.id === this.activeGameId ? "page" : "false"}
-                        @click=${() => {
-                          this.activeGameId = game.id;
-                        }}
+                        @click=${() => this.#selectGame(game.id)}
                       >
                         ${game.label}
                       </button>
@@ -291,7 +395,7 @@ export class ConnexionsApp extends LitElement {
 
         <footer class="footer">
           <span>${activeGame.label}</span>
-          <span>${activeGame.description}</span>
+          <span>${footerMeta}</span>
         </footer>
       </div>
     `;

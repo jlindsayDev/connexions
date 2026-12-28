@@ -5,7 +5,12 @@ export enum PuzzleStatus {
   Broken = -1,
 }
 
-export type GameId = "daily-connections" | "weekly-connections" | "daily-wordle" | "weekly-wordle";
+export type GameId =
+  | "daily-connections"
+  | "daily-four-by-three"
+  | "weekly-connections"
+  | "daily-wordle"
+  | "weekly-wordle";
 
 export type GameCadence = "daily" | "weekly";
 
@@ -19,7 +24,14 @@ export interface GameDefinition {
   description: string;
 }
 
-export type DayStatusMap = Record<string, PuzzleStatus>;
+export interface DayStatusInfo {
+  status: PuzzleStatus;
+  score?: number;
+  maxScore?: number;
+  won?: boolean;
+}
+
+export type DayStatusMap = Record<string, DayStatusInfo>;
 
 export interface DateSelectDetail {
   date: string;
@@ -29,6 +41,48 @@ export interface GameProgressDetail {
   gameId: GameId;
   date: string;
   status: PuzzleStatus;
+  score?: number;
+  maxScore?: number;
+  won?: boolean;
+}
+
+export interface ConnectionsPlayState {
+  guesses: string[];
+  solvedCategoryIds: number[];
+  mistakes: number;
+}
+
+export interface WordleInOneRoundAttempt {
+  start: string;
+  guess: string | null;
+  solved: boolean;
+}
+
+export interface WordleInOnePlayState {
+  currentRound: number;
+  rounds: WordleInOneRoundAttempt[];
+}
+
+export type PlayState = ConnectionsPlayState | WordleInOnePlayState;
+
+export interface PlayRecord<TState = PlayState> {
+  game_id: GameId;
+  print_date: string;
+  status: PuzzleStatus;
+  won: boolean;
+  attempts: number;
+  score: number;
+  max_score: number;
+  started_at: string;
+  completed_at: string | null;
+  state: TState;
+}
+
+export interface GameStatsSummary {
+  played: number;
+  completed: number;
+  won: number;
+  winRate: number;
 }
 
 export interface RawSourceCard {
@@ -46,6 +100,96 @@ export interface RawSourcePuzzle {
   editor: string;
   print_date: string;
   categories: RawSourceCategory[];
+}
+
+export interface RawBonusWeekEntry {
+  game: string;
+  variant: string;
+  title: string;
+  id: number;
+  slug: string;
+}
+
+export interface RawBonusWeekResponse {
+  bonus_puzzles_week?: {
+    drop_date: string;
+    prev_drop?: string;
+    next_drop?: string;
+    week_in_month?: number;
+    puzzles: RawBonusWeekEntry[];
+  };
+}
+
+export interface RawWordleInOneRound {
+  start: string;
+  solution: string;
+}
+
+export interface RawWordleInOneResponse {
+  status: string;
+  id: number;
+  slug: string;
+  title: string;
+  tagline: string;
+  print_date: string;
+  editor: string;
+  rounds: RawWordleInOneRound[];
+}
+
+export interface WordleInOneRound {
+  start: string;
+  solution: string;
+}
+
+export interface WordleInOnePuzzle {
+  id: number;
+  slug: string;
+  printDate: string;
+  title: string;
+  tagline: string;
+  author: string;
+  rounds: WordleInOneRound[];
+}
+
+export interface FourByThreeDefinition {
+  hubDefinition: string;
+  firstWordDefinition: string;
+  secondWordDefinition: string;
+}
+
+export interface RawFourByThreeDecoded {
+  a?: string;
+  e?: string;
+  s: string;
+  c: [string, string, string][];
+  definitions?: FourByThreeDefinition[];
+}
+
+export interface RawFourByThreePuzzleResponse {
+  ok: boolean;
+  encodedPuzzle: string | null;
+}
+
+export interface RawFourByThreeCategoryOrderResponse {
+  ok: boolean;
+  n?: number;
+  order?: number[];
+}
+
+export interface FourByThreeCategory {
+  id: number;
+  difficulty: number;
+  title: string;
+  words: [string, string];
+  definitions?: FourByThreeDefinition;
+}
+
+export interface FourByThreePuzzle {
+  printDate: string;
+  author: string;
+  hubWord: string;
+  categories: FourByThreeCategory[];
+  communitySolves?: number;
 }
 
 export interface ParsedCard {
@@ -87,6 +231,14 @@ export interface D1CardRow {
   category_id: number;
   position: number;
   content: string;
+}
+
+export interface D1BonusPuzzleRow {
+  id: number;
+  game: string;
+  print_date: string;
+  slug: string;
+  payload: string;
 }
 
 export interface Card {

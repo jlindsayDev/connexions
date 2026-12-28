@@ -26,3 +26,13 @@ CREATE TABLE IF NOT EXISTS cards (
     content TEXT NOT NULL,
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS bonus_puzzles (
+    id INTEGER PRIMARY KEY,
+    game TEXT NOT NULL,
+    print_date TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    UNIQUE (game, print_date)
+) STRICT;
+

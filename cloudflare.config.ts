@@ -7,7 +7,7 @@ export default defineConfig({
     entrypoint: "./src/worker/index.ts",
     assets: {
       notFoundHandling: "404-page",
-      runWorkerFirst: ["/puzzles/*", "/fetch_all"],
+      runWorkerFirst: ["/puzzles/*", "/bonus/*", "/four-by-three/*", "/fetch_all"],
     },
     env: {
       DB: bindings.d1({

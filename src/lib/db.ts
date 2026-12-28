@@ -1,6 +1,11 @@
 import {
+  type ConnectionsPlayState,
   type DayStatusMap,
+  type GameId,
   type GameState,
+  type GameStatsSummary,
+  type PlayRecord,
+  type PlayState,
   PuzzleStatus,
   type StoredCard,
   type StoredCategory,
@@ -10,7 +15,7 @@ import {
 import { fromBase64, pad, toBase64 } from "./utils.ts";
 
 const DB_NAME = "PuzzlesDatabase";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbInstance: IDBDatabase | null = null;
 
@@ -24,6 +29,7 @@ const getDB = (): Promise<IDBDatabase> => {
 
     request.onupgradeneeded = (event) => {
       const db = (event.target as IDBOpenDBRequest).result;
+      const tx = (event.target as IDBOpenDBRequest).transaction;
 
       if (!db.objectStoreNames.contains("puzzles")) {
         const store = db.createObjectStore("puzzles", {
@@ -62,6 +68,68 @@ const getDB = (): Promise<IDBDatabase> => {
           unique: false,
         });
       }
+
+      if (!db.objectStoreNames.contains("plays")) {
+        const playsStore = db.createObjectStore("plays", {
+          keyPath: ["game_id", "print_date"],
+        });
+        playsStore.createIndex("by_game", "game_id", { unique: false });
+
+        // Migrate existing v1 daily-connections puzzles & guesses into the unified v2 plays store
+        if (event.oldVersion === 1 && tx) {
+          const puzzleStore = tx.objectStore("puzzles");
+          const guessStore = tx.objectStore("guesses");
+          const puzzlesReq = puzzleStore.getAll() as IDBRequest<StoredPuzzle[]>;
+          const guessesReq = guessStore.getAll() as IDBRequest<StoredGuess[]>;
+
+          puzzlesReq.onsuccess = () => {
+            const oldPuzzles = puzzlesReq.result;
+            guessesReq.onsuccess = () => {
+              const guessesByPuzzle = Map.groupBy(guessesReq.result, (g) => g.puzzle_id);
+              const nowIso = new Date().toISOString();
+
+              for (const oldPuzzle of oldPuzzles) {
+                const puzzleGuesses = guessesByPuzzle.get(oldPuzzle.id) ?? [];
+                const solvedCategoryIds = Array.from(
+                  new Set(
+                    puzzleGuesses
+                      .map((g) => g.category_id)
+                      .filter((cid): cid is number => cid !== null),
+                  ),
+                );
+                const mistakes = puzzleGuesses.filter((g) => g.category_id === null).length;
+                const completed =
+                  oldPuzzle.status === PuzzleStatus.Completed || solvedCategoryIds.length >= 4;
+                const status = completed
+                  ? PuzzleStatus.Completed
+                  : oldPuzzle.status === PuzzleStatus.InProgress || puzzleGuesses.length > 0
+                    ? PuzzleStatus.InProgress
+                    : PuzzleStatus.NotAttempted;
+
+                if (status === PuzzleStatus.NotAttempted) continue;
+
+                const migrated: PlayRecord<ConnectionsPlayState> = {
+                  game_id: "daily-connections",
+                  print_date: oldPuzzle.print_date,
+                  status,
+                  won: completed,
+                  attempts: puzzleGuesses.length,
+                  score: solvedCategoryIds.length,
+                  max_score: 4,
+                  started_at: nowIso,
+                  completed_at: completed ? nowIso : null,
+                  state: {
+                    guesses: puzzleGuesses.map((g) => g.guess),
+                    solvedCategoryIds,
+                    mistakes,
+                  },
+                };
+                playsStore.put(migrated);
+              }
+            };
+          };
+        }
+      }
     };
 
     request.onsuccess = (event) => {
@@ -78,6 +146,78 @@ const toPromise = <T>(request: IDBRequest<T>): Promise<T> => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
+};
+
+export const getPlay = async <TState extends PlayState = PlayState>(
+  gameId: GameId,
+  printDate: string,
+): Promise<PlayRecord<TState> | undefined> => {
+  const db = await getDB();
+  const tx = db.transaction("plays", "readonly");
+  return toPromise(
+    tx.objectStore("plays").get([gameId, printDate]) as IDBRequest<PlayRecord<TState> | undefined>,
+  );
+};
+
+export const savePlay = async <TState extends PlayState = PlayState>(
+  record: PlayRecord<TState>,
+): Promise<PlayRecord<TState>> => {
+  const db = await getDB();
+  const tx = db.transaction("plays", "readwrite");
+  await toPromise(tx.objectStore("plays").put(record));
+  return record;
+};
+
+export const deletePlay = async (gameId: GameId, printDate: string): Promise<void> => {
+  const db = await getDB();
+  const tx = db.transaction("plays", "readwrite");
+  await toPromise(tx.objectStore("plays").delete([gameId, printDate]));
+};
+
+export const fetchMonthPlayStatuses = async (
+  gameId: GameId,
+  year: number,
+  month: number,
+): Promise<DayStatusMap> => {
+  const monthPrefix = `${year}-${pad(month + 1)}`;
+  const range = IDBKeyRange.bound([gameId, `${monthPrefix}-01`], [gameId, `${monthPrefix}-31`]);
+
+  const db = await getDB();
+  const tx = db.transaction("plays", "readonly");
+  const records = await toPromise(
+    tx.objectStore("plays").getAll(range) as IDBRequest<PlayRecord[]>,
+  );
+
+  const statuses: DayStatusMap = {};
+  for (const record of records) {
+    statuses[record.print_date] = {
+      status: record.status,
+      score: record.score,
+      maxScore: record.max_score,
+      won: record.won,
+    };
+  }
+  return statuses;
+};
+
+export const fetchGameStats = async (gameId: GameId): Promise<GameStatsSummary> => {
+  const db = await getDB();
+  const tx = db.transaction("plays", "readonly");
+  const records = await toPromise(
+    tx.objectStore("plays").index("by_game").getAll(gameId) as IDBRequest<PlayRecord[]>,
+  );
+
+  const attempted = records.filter((r) => r.status !== PuzzleStatus.NotAttempted);
+  const completed = attempted.filter((r) => r.status === PuzzleStatus.Completed);
+  const won = completed.filter((r) => r.won).length;
+  const winRate = completed.length > 0 ? Math.round((won / completed.length) * 100) : 0;
+
+  return {
+    played: attempted.length,
+    completed: completed.length,
+    won,
+    winRate,
+  };
 };
 
 export const fetchDaysDownloaded = async (date: Date): Promise<Record<number, PuzzleStatus>> => {
@@ -97,41 +237,6 @@ export const fetchDaysDownloaded = async (date: Date): Promise<Record<number, Pu
     status,
   ]);
   return Object.fromEntries(days) as Record<number, PuzzleStatus>;
-};
-
-export const fetchMonthStatuses = async (year: number, month: number): Promise<DayStatusMap> => {
-  const prefix = `${year}-${pad(month + 1)}-`;
-  const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
-
-  const db = await getDB();
-  const tx = db.transaction("puzzles", "readonly");
-  const puzzles = await toPromise(
-    tx.objectStore("puzzles").index("print_date").getAll(range) as IDBRequest<StoredPuzzle[]>,
-  );
-
-  const statuses: DayStatusMap = {};
-  for (const puzzle of puzzles) {
-    statuses[puzzle.print_date] = puzzle.status;
-  }
-  return statuses;
-};
-
-export const upsertPuzzleStatus = async (
-  printDate: string,
-  status: PuzzleStatus,
-): Promise<void> => {
-  const db = await getDB();
-  const tx = db.transaction("puzzles", "readwrite");
-  const store = tx.objectStore("puzzles");
-  const existing = await toPromise(
-    store.index("print_date").get(printDate) as IDBRequest<StoredPuzzle | undefined>,
-  );
-
-  if (existing) {
-    await toPromise(store.put({ ...existing, status }));
-  } else {
-    await toPromise(store.add({ print_date: printDate, status }));
-  }
 };
 
 export const fetchGameState = async ({
@@ -315,9 +420,9 @@ export const exportData = async (): Promise<void> => {
   const mainBlob = new Blob([mainData], { type: "application/json" });
   await download(mainBlob, `connexions-${dateStr}.idb.json.gz`);
 
-  const guessData = await exportStores(db, ["guesses"]);
+  const guessData = await exportStores(db, ["guesses", "plays"]);
   const guessBlob = new Blob([guessData], { type: "application/json" });
-  await download(guessBlob, `guesses-${dateStr}.idb.json.gz`);
+  await download(guessBlob, `plays-${dateStr}.idb.json.gz`);
 };
 
 const download = async (blob: Blob, filename: string, compress = true): Promise<void> => {

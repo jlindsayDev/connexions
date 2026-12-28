@@ -186,12 +186,16 @@ export abstract class GameElement extends LitElement {
     }
   }
 
-  protected emitProgress(status: PuzzleStatus): void {
+  protected emitProgress(
+    status: PuzzleStatus,
+    meta?: { score?: number; maxScore?: number; won?: boolean },
+  ): void {
     if (!this.date) return;
     const detail: GameProgressDetail = {
       gameId: this.gameId,
       date: this.date,
       status,
+      ...meta,
     };
     this.dispatchEvent(
       new CustomEvent<GameProgressDetail>("game-progress", {

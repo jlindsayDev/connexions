@@ -36,11 +36,13 @@ function createInMemoryD1(): MockD1Database {
     puzzles: [],
     categories: [],
     cards: [],
+    bonus_puzzles: [],
   };
   const nextId: Record<string, number> = {
     puzzles: 1,
     categories: 1,
     cards: 1,
+    bonus_puzzles: 1,
   };
 
   const execute = async <T = Record<string, unknown>>(
@@ -57,6 +59,34 @@ function createInMemoryD1(): MockD1Database {
       const [printDate] = params;
       const results = tables.puzzles.filter((p) => p.print_date === printDate) as T[];
       return { results, success: true, meta: {} };
+    }
+
+    if (/^SELECT \* FROM bonus_puzzles WHERE game = \? AND print_date = \?$/i.test(sql)) {
+      const [game, printDate] = params;
+      const results = tables.bonus_puzzles.filter(
+        (row) => row.game === game && row.print_date === printDate,
+      ) as T[];
+      return { results, success: true, meta: {} };
+    }
+
+    if (/^INSERT OR REPLACE INTO bonus_puzzles\b/i.test(sql)) {
+      const [game, printDate, slug, payload] = params;
+      const existingIdx = tables.bonus_puzzles.findIndex(
+        (row) => row.game === game && row.print_date === printDate,
+      );
+      const row: Record<string, unknown> = {
+        id: existingIdx >= 0 ? tables.bonus_puzzles[existingIdx].id : nextId.bonus_puzzles++,
+        game,
+        print_date: printDate,
+        slug,
+        payload,
+      };
+      if (existingIdx >= 0) {
+        tables.bonus_puzzles[existingIdx] = row;
+      } else {
+        tables.bonus_puzzles.push(row);
+      }
+      return { results: [row] as T[], success: true, meta: {} };
     }
 
     if (/^SELECT \* FROM categories WHERE puzzle_id = \?$/i.test(sql)) {
@@ -125,7 +155,10 @@ function createInMemoryD1(): MockD1Database {
 }
 
 const isWorkerRoute = (pathname: string): boolean =>
-  pathname.startsWith("/puzzles/") || pathname === "/fetch_all";
+  pathname.startsWith("/puzzles/") ||
+  pathname.startsWith("/bonus/") ||
+  pathname.startsWith("/four-by-three/") ||
+  pathname === "/fetch_all";
 
 const readRequestBody = async (req: IncomingMessage): Promise<Uint8Array | undefined> => {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
