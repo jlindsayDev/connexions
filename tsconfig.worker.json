@@ -19,6 +19,7 @@
     "src/types.ts",
     "src/worker/index.ts",
     "src/lib/api.ts",
+    "src/lib/connections-bot.ts",
     "src/lib/utils.ts"
   ]
 }

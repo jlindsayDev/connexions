@@ -17,6 +17,7 @@
     "vite.config.ts",
     "cloudflare.config.ts",
     "src/types.ts",
+    "src/lib/connections-bot.ts",
     "src/lib/utils.ts",
     "src/scripts/**/*.ts",
     "src/worker/local-dev.ts"

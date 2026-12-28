@@ -23,9 +23,18 @@ interface MockD1Database {
 
 interface WorkerModule {
   default: {
-    fetch: (request: Request, env: { DB: MockD1Database }) => Promise<Response>;
+    fetch: (
+      request: Request,
+      env: { DB: MockD1Database; SYNC_TOKEN?: string },
+    ) => Promise<Response>;
   };
 }
+
+const TABLE_UNIQUE_KEYS: Record<string, readonly string[]> = {
+  bonus_puzzles: ["game", "print_date"],
+  connections_bot_summaries: ["print_date"],
+  connections_bot_branches: ["print_date", "guess_num", "solved_key"],
+};
 
 /**
  * In-memory D1 shim used only when local workerd cannot run (e.g. gVisor sandboxes).
@@ -37,6 +46,8 @@ function createInMemoryD1(): MockD1Database {
     categories: [],
     cards: [],
     bonus_puzzles: [],
+    connections_bot_summaries: [],
+    connections_bot_branches: [],
   };
   const nextId: Record<string, number> = {
     puzzles: 1,
@@ -69,24 +80,65 @@ function createInMemoryD1(): MockD1Database {
       return { results, success: true, meta: {} };
     }
 
-    if (/^INSERT OR REPLACE INTO bonus_puzzles\b/i.test(sql)) {
-      const [game, printDate, slug, payload] = params;
-      const existingIdx = tables.bonus_puzzles.findIndex(
-        (row) => row.game === game && row.print_date === printDate,
-      );
-      const row: Record<string, unknown> = {
-        id: existingIdx >= 0 ? tables.bonus_puzzles[existingIdx].id : nextId.bonus_puzzles++,
-        game,
-        print_date: printDate,
-        slug,
-        payload,
-      };
-      if (existingIdx >= 0) {
-        tables.bonus_puzzles[existingIdx] = row;
-      } else {
-        tables.bonus_puzzles.push(row);
+    if (/^SELECT \* FROM connections_bot_summaries WHERE print_date = \?$/i.test(sql)) {
+      const [printDate] = params;
+      const results = tables.connections_bot_summaries.filter(
+        (row) => row.print_date === printDate,
+      ) as T[];
+      return { results, success: true, meta: {} };
+    }
+
+    if (
+      /^SELECT \* FROM connections_bot_branches WHERE print_date = \? AND guess_num = \? AND solved_key = \?$/i.test(
+        sql,
+      )
+    ) {
+      const [printDate, guessNum, solvedKey] = params;
+      const results = tables.connections_bot_branches.filter(
+        (row) =>
+          row.print_date === printDate &&
+          Number(row.guess_num) === Number(guessNum) &&
+          row.solved_key === solvedKey,
+      ) as T[];
+      return { results, success: true, meta: {} };
+    }
+
+    const upsertMatch = sql.match(/^INSERT OR REPLACE INTO (\w+)\s*\(([^)]+)\)\s*VALUES\s*/i);
+    if (upsertMatch) {
+      const table = upsertMatch[1];
+      const columns = upsertMatch[2].split(",").map((c) => c.trim());
+      if (!tables[table]) {
+        throw new Error(`Unknown table: ${table}`);
       }
-      return { results: [row] as T[], success: true, meta: {} };
+      const uniqueKeys = TABLE_UNIQUE_KEYS[table] ?? [];
+      const upserted: Record<string, unknown>[] = [];
+
+      for (let i = 0; i < params.length; i += columns.length) {
+        const row: Record<string, unknown> = {};
+        for (let j = 0; j < columns.length; j++) {
+          row[columns[j]] = params[i + j];
+        }
+
+        const existingIdx =
+          uniqueKeys.length > 0
+            ? tables[table].findIndex((existing) =>
+                uniqueKeys.every((key) => existing[key] === row[key]),
+              )
+            : -1;
+
+        if (table in nextId) {
+          row.id = existingIdx >= 0 ? tables[table][existingIdx].id : nextId[table]++;
+        }
+
+        if (existingIdx >= 0) {
+          tables[table][existingIdx] = row;
+        } else {
+          tables[table].push(row);
+        }
+        upserted.push(row);
+      }
+
+      return { results: upserted as T[], success: true, meta: {} };
     }
 
     if (/^SELECT \* FROM categories WHERE puzzle_id = \?$/i.test(sql)) {
@@ -158,6 +210,8 @@ const isWorkerRoute = (pathname: string): boolean =>
   pathname.startsWith("/puzzles/") ||
   pathname.startsWith("/bonus/") ||
   pathname.startsWith("/four-by-three/") ||
+  pathname.startsWith("/stats/") ||
+  pathname === "/sync" ||
   pathname === "/fetch_all";
 
 const readRequestBody = async (req: IncomingMessage): Promise<Uint8Array | undefined> => {
@@ -206,7 +260,10 @@ export function localWorkerDevPlugin(): Plugin {
             body: body ? (body.buffer as ArrayBuffer) : undefined,
           });
 
-          const response = await workerMod.default.fetch(request, { DB: db });
+          const response = await workerMod.default.fetch(request, {
+            DB: db,
+            SYNC_TOKEN: process.env.SYNC_TOKEN,
+          });
           res.statusCode = response.status;
           response.headers.forEach((value, key) => {
             res.setHeader(key, value);

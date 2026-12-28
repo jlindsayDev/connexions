@@ -298,3 +298,137 @@ export interface GameState {
   cards: StoredCard[];
   categories: StoredCategory[];
 }
+
+export type ArchiveTarget =
+  | "connections"
+  | "four-by-three"
+  | "connections-3x3"
+  | "wordle-in-one"
+  | "connections-bot";
+
+export interface RawConnectionsBotCategoryPercentiles {
+  yellow?: number;
+  green?: number;
+  blue?: number;
+  purple?: number;
+  win?: number;
+}
+
+export interface RawConnectionsBotSummary {
+  success?: number;
+  failure?: number;
+  complete?: number;
+  incomplete?: number;
+  totalPlayers?: number;
+  illogicalGuesses?: number;
+  mistakes?: Record<string, number>;
+  averageMistakes?: number;
+  categories?: Record<string, number>;
+  categoryPercentiles?: RawConnectionsBotCategoryPercentiles;
+  categoriesFound?: Record<string, number>;
+  averageCategories?: number;
+  mistakenGuesses?: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface RawConnectionsBotMetadata {
+  guesses?: Record<string, string[]>;
+  [key: string]: unknown;
+}
+
+/**
+ * Compact tuple parsed from Connections Bot branchFrequency guesses-*.tsv:
+ * [priorGuesses, nextGuess, nPlayers, success]
+ */
+export type ConnectionsBotBranchRow = [
+  priorGuesses: string,
+  nextGuess: string,
+  nPlayers: number,
+  success: number,
+];
+
+export interface ConnectionsBotBranch {
+  printDate: string;
+  guessNum: number;
+  solvedKey: string;
+  rowCount: number;
+  rows: ConnectionsBotBranchRow[];
+  updatedAt: string;
+}
+
+export interface ConnectionsBotSummary {
+  printDate: string;
+  totalPlayers: number;
+  completeCount: number;
+  incompleteCount: number;
+  successCount: number;
+  failureCount: number;
+  winRate: number;
+  averageMistakes: number;
+  averageCategories: number;
+  illogicalGuesses: number;
+  categoryPercentiles: RawConnectionsBotCategoryPercentiles;
+  mistakes: Record<string, number>;
+  categories: Record<string, number>;
+  categoriesFound: Record<string, number>;
+  mistakenGuesses: Record<string, number>;
+  metadata: RawConnectionsBotMetadata | null;
+  branchesCount: number;
+  updatedAt: string;
+}
+
+export interface D1ConnectionsBotSummaryRow {
+  print_date: string;
+  total_players: number;
+  complete_count: number;
+  incomplete_count: number;
+  success_count: number;
+  failure_count: number;
+  win_rate: number;
+  average_mistakes: number;
+  average_categories: number;
+  illogical_guesses: number;
+  yellow_percentile: number | null;
+  green_percentile: number | null;
+  blue_percentile: number | null;
+  purple_percentile: number | null;
+  win_percentile: number | null;
+  mistakes_json: string;
+  categories_json: string;
+  categories_found_json: string;
+  mistaken_guesses_json: string;
+  metadata_json: string | null;
+  raw_summary_json: string;
+  branches_count: number;
+  updated_at: string;
+}
+
+export interface D1ConnectionsBotBranchRow {
+  print_date: string;
+  guess_num: number;
+  solved_key: string;
+  row_count: number;
+  rows_json: string;
+  updated_at: string;
+}
+
+export interface SyncRequestBody {
+  game: ArchiveTarget;
+  date?: string;
+  dates?: string[];
+  includeBranches?: boolean;
+  force?: boolean;
+}
+
+export interface SyncResultItem {
+  game: ArchiveTarget;
+  date: string;
+  status: "archived" | "skipped" | "error";
+  details?: string;
+  error?: string;
+}
+
+export interface SyncResponse {
+  ok: boolean;
+  results: SyncResultItem[];
+}

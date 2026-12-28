@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 
 export default defineConfig({
   worker: {
@@ -7,8 +7,16 @@ export default defineConfig({
     entrypoint: "./src/worker/index.ts",
     assets: {
       notFoundHandling: "404-page",
-      runWorkerFirst: ["/puzzles/*", "/bonus/*", "/four-by-three/*", "/fetch_all"],
+      runWorkerFirst: [
+        "/puzzles/*",
+        "/bonus/*",
+        "/four-by-three/*",
+        "/stats/*",
+        "/sync",
+        "/fetch_all",
+      ],
     },
+    triggers: [triggers.scheduled({ schedule: "0 14 * * *" })],
     env: {
       DB: bindings.d1({
         name: "connexions",

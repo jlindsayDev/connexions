@@ -36,3 +36,47 @@ CREATE TABLE IF NOT EXISTS bonus_puzzles (
     UNIQUE (game, print_date)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS connections_bot_summaries (
+    print_date TEXT PRIMARY KEY,
+    total_players INTEGER NOT NULL DEFAULT 0,
+    complete_count INTEGER NOT NULL DEFAULT 0,
+    incomplete_count INTEGER NOT NULL DEFAULT 0,
+    success_count INTEGER NOT NULL DEFAULT 0,
+    failure_count INTEGER NOT NULL DEFAULT 0,
+    win_rate REAL NOT NULL DEFAULT 0,
+    average_mistakes REAL NOT NULL DEFAULT 0,
+    average_categories REAL NOT NULL DEFAULT 0,
+    illogical_guesses REAL NOT NULL DEFAULT 0,
+    yellow_percentile INTEGER,
+    green_percentile INTEGER,
+    blue_percentile INTEGER,
+    purple_percentile INTEGER,
+    win_percentile INTEGER,
+    mistakes_json TEXT NOT NULL,
+    categories_json TEXT NOT NULL,
+    categories_found_json TEXT NOT NULL,
+    mistaken_guesses_json TEXT NOT NULL,
+    metadata_json TEXT,
+    raw_summary_json TEXT NOT NULL,
+    branches_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS connections_bot_summaries_by_win_rate
+    ON connections_bot_summaries (win_rate);
+CREATE INDEX IF NOT EXISTS connections_bot_summaries_by_avg_mistakes
+    ON connections_bot_summaries (average_mistakes);
+
+CREATE TABLE IF NOT EXISTS connections_bot_branches (
+    print_date TEXT NOT NULL,
+    guess_num INTEGER NOT NULL,
+    solved_key TEXT NOT NULL,
+    row_count INTEGER NOT NULL,
+    rows_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (print_date, guess_num, solved_key),
+    FOREIGN KEY (print_date) REFERENCES connections_bot_summaries(print_date) ON DELETE CASCADE
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS connections_bot_branches_by_date
+    ON connections_bot_branches (print_date);

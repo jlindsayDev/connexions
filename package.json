@@ -11,6 +11,7 @@
     "check": "vp check",
     "lint": "vp check",
     "typecheck": "tsc -b --noEmit",
+    "archive": "node src/scripts/archive.ts",
     "cf:types": "cf workers types --no-include-runtime",
     "deploy": "cf deploy"
   },

@@ -1,4 +1,7 @@
 import type {
+  ArchiveTarget,
+  ConnectionsBotBranch,
+  ConnectionsBotSummary,
   D1BonusPuzzleRow,
   D1CardRow,
   D1CategoryRow,
@@ -13,9 +16,30 @@ import type {
   RawFourByThreePuzzleResponse,
   RawSourcePuzzle,
   RawWordleInOneResponse,
+  SyncResultItem,
   WordleInOnePuzzle,
 } from "../types.ts";
-import { formatPuzzles, fromBase64, getNextDate, parseResponseJson, toBase64 } from "./utils.ts";
+import {
+  buildSummaryD1Row,
+  fetchAllConnectionsBotBranchesFromSource,
+  fetchConnectionsBotBranchFromSource,
+  fetchConnectionsBotSummaryFromSource,
+  formatConnectionsBotBranch,
+  formatConnectionsBotSummary,
+  getConnectionsBotBranchRow,
+  getConnectionsBotSummaryRow,
+  saveConnectionsBotBranches,
+  saveConnectionsBotSummary,
+} from "./connections-bot.ts";
+import {
+  formatPuzzles,
+  fromBase64,
+  getLatestWednesday,
+  getNextDate,
+  padNums,
+  parseResponseJson,
+  toBase64,
+} from "./utils.ts";
 
 let schemaInitialized = false;
 
@@ -64,6 +88,54 @@ export const ensureSchema = async (db: D1Database): Promise<void> => {
         UNIQUE (game, print_date)
       ) STRICT
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS connections_bot_summaries (
+        print_date TEXT PRIMARY KEY,
+        total_players INTEGER NOT NULL DEFAULT 0,
+        complete_count INTEGER NOT NULL DEFAULT 0,
+        incomplete_count INTEGER NOT NULL DEFAULT 0,
+        success_count INTEGER NOT NULL DEFAULT 0,
+        failure_count INTEGER NOT NULL DEFAULT 0,
+        win_rate REAL NOT NULL DEFAULT 0,
+        average_mistakes REAL NOT NULL DEFAULT 0,
+        average_categories REAL NOT NULL DEFAULT 0,
+        illogical_guesses REAL NOT NULL DEFAULT 0,
+        yellow_percentile INTEGER,
+        green_percentile INTEGER,
+        blue_percentile INTEGER,
+        purple_percentile INTEGER,
+        win_percentile INTEGER,
+        mistakes_json TEXT NOT NULL,
+        categories_json TEXT NOT NULL,
+        categories_found_json TEXT NOT NULL,
+        mistaken_guesses_json TEXT NOT NULL,
+        metadata_json TEXT,
+        raw_summary_json TEXT NOT NULL,
+        branches_count INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      ) STRICT
+    `),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS connections_bot_summaries_by_win_rate ON connections_bot_summaries (win_rate)",
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS connections_bot_summaries_by_avg_mistakes ON connections_bot_summaries (average_mistakes)",
+    ),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS connections_bot_branches (
+        print_date TEXT NOT NULL,
+        guess_num INTEGER NOT NULL,
+        solved_key TEXT NOT NULL,
+        row_count INTEGER NOT NULL,
+        rows_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (print_date, guess_num, solved_key),
+        FOREIGN KEY (print_date) REFERENCES connections_bot_summaries(print_date) ON DELETE CASCADE
+      ) STRICT
+    `),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS connections_bot_branches_by_date ON connections_bot_branches (print_date)",
+    ),
   ]);
 
   schemaInitialized = true;
@@ -426,4 +498,184 @@ const bulkInsert = async <T>(
     .bind(...records.flat())
     .run<T>();
   return response.results;
+};
+
+export interface ConnectionsBotSyncOptions {
+  includeBranches?: boolean;
+  force?: boolean;
+}
+
+export const fetchOrInsertConnectionsBot = async (
+  db: D1Database,
+  dateStr: string,
+  options: ConnectionsBotSyncOptions = {},
+): Promise<{ summary: ConnectionsBotSummary; archived: boolean }> => {
+  await ensureSchema(db);
+  const { includeBranches = true, force = false } = options;
+
+  const existing = await getConnectionsBotSummaryRow(db, dateStr);
+  if (existing && !force && (!includeBranches || existing.branches_count > 0)) {
+    return {
+      summary: formatConnectionsBotSummary(existing),
+      archived: false,
+    };
+  }
+
+  const { summary, metadata } = await fetchConnectionsBotSummaryFromSource(dateStr);
+  const branches = includeBranches ? await fetchAllConnectionsBotBranchesFromSource(dateStr) : [];
+  const updatedAt = new Date().toISOString();
+  const branchesCount = includeBranches ? branches.length : (existing?.branches_count ?? 0);
+
+  const summaryRow = buildSummaryD1Row(dateStr, summary, metadata, branchesCount, updatedAt);
+  await saveConnectionsBotSummary(db, summaryRow);
+
+  if (branches.length > 0) {
+    await saveConnectionsBotBranches(db, branches);
+  }
+
+  return {
+    summary: formatConnectionsBotSummary(summaryRow),
+    archived: true,
+  };
+};
+
+export const fetchOrInsertConnectionsBotBranch = async (
+  db: D1Database,
+  dateStr: string,
+  guessNum: number,
+  solvedKey: string,
+): Promise<ConnectionsBotBranch> => {
+  await ensureSchema(db);
+
+  const existing = await getConnectionsBotBranchRow(db, dateStr, guessNum, solvedKey);
+  if (existing) {
+    return formatConnectionsBotBranch(existing);
+  }
+
+  // Ensure the parent summary row exists for foreign key integrity.
+  await fetchOrInsertConnectionsBot(db, dateStr, { includeBranches: false });
+
+  const branch = await fetchConnectionsBotBranchFromSource(dateStr, guessNum, solvedKey);
+  if (!branch) {
+    throw new Error(
+      `No Connections Bot branch guesses-${guessNum}-${solvedKey}.tsv for ${dateStr}.`,
+    );
+  }
+
+  await saveConnectionsBotBranches(db, [branch]);
+  return branch;
+};
+
+export const archiveTargetDate = async (
+  db: D1Database,
+  game: ArchiveTarget,
+  dateStr: string,
+  options: { includeBranches?: boolean; force?: boolean } = {},
+): Promise<SyncResultItem> => {
+  const { includeBranches = true, force = false } = options;
+  await ensureSchema(db);
+
+  try {
+    if (game === "connections") {
+      const existing = await db
+        .prepare("SELECT * FROM puzzles WHERE print_date = ?")
+        .bind(dateStr)
+        .run<D1PuzzleRow>();
+      if (existing.results.length > 0 && !force) {
+        return { game, date: dateStr, status: "skipped", details: "Already archived" };
+      }
+      if (existing.results.length === 0) {
+        await fetchOrInsertPuzzle(db, dateStr);
+      }
+      return { game, date: dateStr, status: "archived", details: "Stored in puzzles" };
+    }
+
+    if (game === "connections-3x3" || game === "wordle-in-one" || game === "four-by-three") {
+      const existing = await getCachedBonusPuzzle<unknown>(db, game, dateStr);
+      if (existing && !force) {
+        return { game, date: dateStr, status: "skipped", details: "Already archived" };
+      }
+
+      if (game === "connections-3x3") {
+        await fetchOrInsertConnections3x3(db, dateStr);
+      } else if (game === "wordle-in-one") {
+        await fetchOrInsertWordleInOne(db, dateStr);
+      } else {
+        await fetchOrInsertFourByThree(db, dateStr);
+      }
+      return {
+        game,
+        date: dateStr,
+        status: "archived",
+        details: `Stored in bonus_puzzles (${game})`,
+      };
+    }
+
+    const { summary, archived } = await fetchOrInsertConnectionsBot(db, dateStr, {
+      includeBranches,
+      force,
+    });
+    return {
+      game,
+      date: dateStr,
+      status: archived ? "archived" : "skipped",
+      details: archived
+        ? `players=${summary.totalPlayers}, branches=${summary.branchesCount}`
+        : `Already archived (branches=${summary.branchesCount})`,
+    };
+  } catch (err) {
+    return {
+      game,
+      date: dateStr,
+      status: "error",
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+};
+
+const formatUtcDate = (date: Date): string =>
+  padNums(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+
+/**
+ * Daily automated archive sync executed by the Cloudflare Cron Trigger.
+ * Archives today's daily games, the latest Wednesday weekly bonus games,
+ * yesterday's finalized Connections Bot stats (with branches), and today's early summary.
+ */
+export const syncDailySchedule = async (
+  db: D1Database,
+  referenceDate = new Date(),
+): Promise<SyncResultItem[]> => {
+  const todayStr = formatUtcDate(referenceDate);
+  const yesterday = new Date(referenceDate.getTime() - 24 * 60 * 60 * 1000);
+  const yesterdayStr = formatUtcDate(yesterday);
+  const latestWedStr = getLatestWednesday(
+    new Date(
+      referenceDate.getUTCFullYear(),
+      referenceDate.getUTCMonth(),
+      referenceDate.getUTCDate(),
+    ),
+  );
+
+  const tasks: Array<() => Promise<SyncResultItem>> = [
+    () => archiveTargetDate(db, "connections", todayStr),
+    () => archiveTargetDate(db, "four-by-three", todayStr),
+    () => archiveTargetDate(db, "connections-3x3", latestWedStr),
+    () => archiveTargetDate(db, "wordle-in-one", latestWedStr),
+    () =>
+      archiveTargetDate(db, "connections-bot", yesterdayStr, {
+        includeBranches: true,
+        force: true,
+      }),
+    () =>
+      archiveTargetDate(db, "connections-bot", todayStr, {
+        includeBranches: false,
+        force: true,
+      }),
+  ];
+
+  const results: SyncResultItem[] = [];
+  for (const run of tasks) {
+    results.push(await run());
+  }
+  return results;
 };
