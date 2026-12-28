@@ -1,4 +1,10 @@
-import type { FourByThreePuzzle, Puzzle, WordleInOnePuzzle } from "../types.ts";
+import type {
+  ConnectionsBotBranch,
+  ConnectionsBotSummary,
+  FourByThreePuzzle,
+  Puzzle,
+  WordleInOnePuzzle,
+} from "../types.ts";
 
 export const requestNotifications = async (e: MouseEvent): Promise<void> => {
   const button = e.target as HTMLButtonElement | null;
@@ -73,4 +79,40 @@ export const fetchFourByThreePuzzle = async (date: string): Promise<FourByThreeP
     );
   }
   return (await response.json()) as FourByThreePuzzle;
+};
+
+export const fetchConnectionsBotStats = async (date: string): Promise<ConnectionsBotSummary> => {
+  const response = await fetch(`/stats/connections/${encodeURIComponent(date)}`);
+  if (!response.ok) {
+    throw new Error(
+      await parseErrorMessage(
+        response,
+        `No Connections Bot report available for ${date} (HTTP ${response.status}).`,
+      ),
+    );
+  }
+  return (await response.json()) as ConnectionsBotSummary;
+};
+
+export const fetchConnectionsBotBranch = async (
+  date: string,
+  guessNum: number,
+  solvedKey: string,
+): Promise<ConnectionsBotBranch> => {
+  const params = new URLSearchParams({
+    guess: String(guessNum),
+    solved: solvedKey,
+  });
+  const response = await fetch(
+    `/stats/connections/${encodeURIComponent(date)}?${params.toString()}`,
+  );
+  if (!response.ok) {
+    throw new Error(
+      await parseErrorMessage(
+        response,
+        `No branch statistics for turn ${guessNum + 1} on ${date}.`,
+      ),
+    );
+  }
+  return (await response.json()) as ConnectionsBotBranch;
 };

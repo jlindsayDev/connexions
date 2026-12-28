@@ -304,7 +304,24 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.confirmingReset = false;
   }
 
+  protected get currentPuzzle(): PuzzleData | null {
+    return this.#puzzle;
+  }
+
+  protected onDateChanged(): void {
+    // Optional subclass hook when a new puzzle date begins loading.
+  }
+
+  protected renderExtraControl(): TemplateResult | null {
+    return null;
+  }
+
+  protected renderAlternateView(): TemplateResult | null {
+    return null;
+  }
+
   protected override async loadDate(date: string): Promise<void> {
+    this.onDateChanged();
     this.selectedIds = [];
     this.feedback = null;
     this.confirmingReset = false;
@@ -488,6 +505,11 @@ export abstract class ConnectionsBaseGame extends GameElement {
       );
     }
 
+    const alternateView = this.renderAlternateView();
+    if (alternateView) {
+      return alternateView;
+    }
+
     const totalCategories = this.#puzzle.categories.length;
     const isComplete = totalCategories > 0 && this.guessedCategories.length === totalCategories;
     const guessCount = this.guesses.length;
@@ -580,6 +602,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
                   >
                     Reset
                   </button>
+                  ${this.renderExtraControl()}
                 </div>
               `
             : html`
@@ -589,15 +612,18 @@ export abstract class ConnectionsBaseGame extends GameElement {
                     Completed in ${guessCount} ${guessCount === 1 ? "guess" : "guesses"} ·
                     ${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"}
                   </p>
-                  <button
-                    type="button"
-                    class="action-btn"
-                    @click=${() => {
-                      this.confirmingReset = true;
-                    }}
-                  >
-                    Play Again
-                  </button>
+                  <div class="controls">
+                    ${this.renderExtraControl()}
+                    <button
+                      type="button"
+                      class="action-btn"
+                      @click=${() => {
+                        this.confirmingReset = true;
+                      }}
+                    >
+                      Play Again
+                    </button>
+                  </div>
                 </div>
               `
         }
