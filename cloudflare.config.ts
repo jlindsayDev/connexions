@@ -18,9 +18,10 @@ export default defineConfig({
     },
     triggers: [triggers.scheduled({ schedule: "0 14 * * *" })],
     env: {
+      // Omit `id` for a clean start (`cf deploy` auto-provisions this database),
+      // or set `id: "<your-d1-uuid>"` after running `cf d1 create --name connexions`.
       DB: bindings.d1({
         name: "connexions",
-        id: "4fbf6d1e-ca1d-4db9-ae65-0c5e21f2712d",
       }),
     },
   },
