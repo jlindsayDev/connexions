@@ -80,6 +80,17 @@ export const seededShuffle = <T>(items: readonly T[], seedStr: string): T[] => {
   return copy;
 };
 
+export const TIER_EMOJIS = ["🟨", "🟩", "🟦", "🟪"] as const;
+
+const FOUR_BY_THREE_EPOCH_UTC = Date.UTC(2026, 5, 11); // 2026-06-11 = Puzzle #1
+
+export const getFourByThreePuzzleNumber = (isoDate: string): number | null => {
+  const [y, m, d] = isoDate.split("-").map((part) => Number.parseInt(part, 10));
+  if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) return null;
+  const diffDays = Math.round((Date.UTC(y, m - 1, d) - FOUR_BY_THREE_EPOCH_UTC) / 86_400_000);
+  return diffDays >= 0 ? diffDays + 1 : null;
+};
+
 export const range = (start: number, stop: number, step = 1): number[] =>
   Array.from({ length: Math.ceil((stop - start) / step) }, (_, i) => start + i * step);
 

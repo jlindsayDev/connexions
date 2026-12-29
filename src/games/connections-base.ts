@@ -1,7 +1,8 @@
 import { html, nothing, type PropertyDeclarations, type TemplateResult } from "lit";
 import { classMap } from "lit/directives/class-map.js";
+import { copyToClipboard } from "../lib/client.ts";
 import * as db from "../lib/db.ts";
-import { fromBase64 } from "../lib/utils.ts";
+import { fromBase64, TIER_EMOJIS } from "../lib/utils.ts";
 import { sharedStyles } from "../styles/index.ts";
 import {
   type Card,
@@ -28,6 +29,7 @@ interface LoadedConnectionsData {
  * Each variant exposes its own custom element tag name and grid/group sizing.
  */
 export abstract class ConnectionsBaseGame extends GameElement {
+  abstract readonly shareTitle: string;
   abstract readonly groupSize: number;
   abstract readonly gridColumns: number;
   protected abstract fetchPuzzleForDate(date: string): Promise<PuzzleData>;
@@ -42,6 +44,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
     mistakes: { state: true },
     feedback: { state: true },
     confirmingReset: { state: true },
+    shareCopied: { state: true },
   };
 
   declare cards: Card[];
@@ -51,10 +54,12 @@ export abstract class ConnectionsBaseGame extends GameElement {
   declare mistakes: number;
   declare feedback: FeedbackMessage | null;
   declare confirmingReset: boolean;
+  declare shareCopied: boolean;
 
   #loader = new AsyncLoaderController<LoadedConnectionsData>(this);
   #puzzle: PuzzleData | null = null;
   #startedAt: string | null = null;
+  #shareResetTimer: number | null = null;
 
   constructor() {
     super();
@@ -65,6 +70,15 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.mistakes = 0;
     this.feedback = null;
     this.confirmingReset = false;
+    this.shareCopied = false;
+  }
+
+  override disconnectedCallback(): void {
+    if (this.#shareResetTimer !== null) {
+      window.clearTimeout(this.#shareResetTimer);
+      this.#shareResetTimer = null;
+    }
+    super.disconnectedCallback();
   }
 
   protected get currentPuzzle(): PuzzleData | null {
@@ -88,6 +102,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.selectedIds = [];
     this.feedback = null;
     this.confirmingReset = false;
+    this.shareCopied = false;
     this.#startedAt = null;
 
     const loaded = await this.#loader.run(async () => {
@@ -262,6 +277,53 @@ export abstract class ConnectionsBaseGame extends GameElement {
     void this.loadDate(this.date);
   };
 
+  #buildShareText(): string {
+    if (!this.#puzzle) return "";
+
+    const cardTierById = new Map<number, number>();
+    for (const category of this.#puzzle.categories) {
+      for (const card of category.cards) {
+        cardTierById.set(card.id, category.difficulty);
+      }
+    }
+
+    const emojiRows = this.guesses.map((guessStr) =>
+      guessStr
+        .split(",")
+        .map((idStr) => {
+          const tier = cardTierById.get(Number.parseInt(idStr, 10)) ?? 0;
+          return TIER_EMOJIS[tier] ?? "⬜";
+        })
+        .join(""),
+    );
+
+    const puzzleLine =
+      this.#puzzle.sourceId > 0
+        ? `Puzzle #${this.#puzzle.sourceId} (${this.#puzzle.printDate})`
+        : this.#puzzle.printDate;
+
+    return [this.shareTitle, puzzleLine, ...emojiRows].join("\n");
+  }
+
+  #shareResults = async (): Promise<void> => {
+    const text = this.#buildShareText();
+    if (!text) return;
+    const copied = await copyToClipboard(text);
+    if (copied) {
+      this.shareCopied = true;
+      this.feedback = { text: "Results copied to clipboard.", tone: "success" };
+      if (this.#shareResetTimer !== null) {
+        window.clearTimeout(this.#shareResetTimer);
+      }
+      this.#shareResetTimer = window.setTimeout(() => {
+        this.shareCopied = false;
+        this.#shareResetTimer = null;
+      }, 2000);
+    } else {
+      this.feedback = { text: "Unable to copy results to clipboard.", tone: "warning" };
+    }
+  };
+
   override render(): TemplateResult {
     if (!this.date) {
       return this.renderEmptyDateState();
@@ -330,54 +392,42 @@ export abstract class ConnectionsBaseGame extends GameElement {
                   })}
                 </div>
 
-                ${
-                  this.confirmingReset
-                    ? this.renderResetConfirm(
-                        "Clear saved guesses for this puzzle?",
-                        this.#confirmReset,
-                        this.#cancelReset,
-                      )
-                    : html`
-                        <div class="controls controls--thumb">
-                          <!-- Shuffle and Deselect commented out while evaluating thumb-zone controls
-                          <button type="button" class="action-btn" @click=\${this.#shuffleCards}>
-                            Shuffle
-                          </button>
-                          <button
-                            type="button"
-                            class="action-btn"
-                            ?disabled=\${this.selectedIds.length === 0}
-                            @click=\${this.#deselectAll}
-                          >
-                            Deselect
-                          </button>
-                          -->
-                          <button
-                            type="button"
-                            class="action-btn action-btn--primary"
-                            ?disabled=${this.selectedIds.length !== this.groupSize}
-                            @click=${this.#submitGuess}
-                          >
-                            Guess
-                          </button>
-                          <button
-                            type="button"
-                            class="action-btn"
-                            ?disabled=${guessCount === 0}
-                            @click=${this.#requestReset}
-                          >
-                            Reset
-                          </button>
-                          ${this.renderExtraControl()}
-                        </div>
-                      `
-                }
+                <div class="controls controls--thumb">
+                  <!-- Shuffle and Deselect commented out while evaluating thumb-zone controls
+                  <button type="button" class="action-btn" @click=\${this.#shuffleCards}>
+                    Shuffle
+                  </button>
+                  <button
+                    type="button"
+                    class="action-btn"
+                    ?disabled=\${this.selectedIds.length === 0}
+                    @click=\${this.#deselectAll}
+                  >
+                    Deselect
+                  </button>
+                  -->
+                  <button
+                    type="button"
+                    class="action-btn action-btn--primary"
+                    ?disabled=${this.selectedIds.length !== this.groupSize}
+                    @click=${this.#submitGuess}
+                  >
+                    Guess
+                  </button>
+                </div>
               `
             : html`
                 ${this.renderVictorySummary(
                   `All ${totalCategories} categories solved`,
                   `Completed in ${guessCount} ${guessCount === 1 ? "guess" : "guesses"} · ${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"}`,
                   html`
+                    <button
+                      type="button"
+                      class="action-btn action-btn--primary"
+                      @click=${this.#shareResults}
+                    >
+                      ${this.shareCopied ? "Copied!" : "Share"}
+                    </button>
                     ${this.renderExtraControl()}
                     <button type="button" class="action-btn" @click=${this.#requestReset}>
                       Play Again
@@ -387,9 +437,10 @@ export abstract class ConnectionsBaseGame extends GameElement {
                 ${
                   this.confirmingReset
                     ? this.renderResetConfirm(
-                        "Clear saved guesses for this puzzle?",
+                        "Clear saved guesses and play again?",
                         this.#confirmReset,
                         this.#cancelReset,
+                        "Play Again",
                       )
                     : nothing
                 }

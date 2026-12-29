@@ -1,8 +1,13 @@
 import { html, nothing, type PropertyDeclarations, type TemplateResult } from "lit";
 import { classMap } from "lit/directives/class-map.js";
-import { fetchFourByThreePuzzle } from "../lib/client.ts";
+import { copyToClipboard, fetchFourByThreePuzzle } from "../lib/client.ts";
 import * as db from "../lib/db.ts";
-import { fromBase64, seededShuffle } from "../lib/utils.ts";
+import {
+  fromBase64,
+  getFourByThreePuzzleNumber,
+  seededShuffle,
+  TIER_EMOJIS,
+} from "../lib/utils.ts";
 import fourByThreeCss from "../styles/four-by-three.css?inline";
 import { cssSheet, sharedStyles } from "../styles/index.ts";
 import {
@@ -58,6 +63,7 @@ export class FourByThreeGame extends GameElement {
     feedback: { state: true },
     confirmingReset: { state: true },
     showNotes: { state: true },
+    shareCopied: { state: true },
   };
 
   declare tiles: BoardTile[];
@@ -68,12 +74,14 @@ export class FourByThreeGame extends GameElement {
   declare feedback: FeedbackMessage | null;
   declare confirmingReset: boolean;
   declare showNotes: boolean;
+  declare shareCopied: boolean;
 
   #loader = new AsyncLoaderController<LoadedFourByThreeData>(this);
   #puzzle: FourByThreePuzzle | null = null;
   #hubWord = "";
   #allCategories: DecodedCategory[] = [];
   #startedAt: string | null = null;
+  #shareResetTimer: number | null = null;
 
   constructor() {
     super();
@@ -85,6 +93,15 @@ export class FourByThreeGame extends GameElement {
     this.feedback = null;
     this.confirmingReset = false;
     this.showNotes = false;
+    this.shareCopied = false;
+  }
+
+  override disconnectedCallback(): void {
+    if (this.#shareResetTimer !== null) {
+      window.clearTimeout(this.#shareResetTimer);
+      this.#shareResetTimer = null;
+    }
+    super.disconnectedCallback();
   }
 
   protected override async loadDate(date: string): Promise<void> {
@@ -92,6 +109,7 @@ export class FourByThreeGame extends GameElement {
     this.feedback = null;
     this.confirmingReset = false;
     this.showNotes = false;
+    this.shareCopied = false;
 
     const data = await this.#loader.run(async () => {
       const [puzzle, play] = await Promise.all([
@@ -162,9 +180,11 @@ export class FourByThreeGame extends GameElement {
       .filter((c): c is DecodedCategory => c !== undefined);
 
     const isComplete = this.solvedCategories.length === decoded.categories.length;
-    this.tiles = isComplete
+    const remainingTiles = isComplete
       ? []
       : decoded.allTiles.filter((tile) => tile.isHub || !solvedSet.has(tile.categoryId ?? -1));
+    this.tiles =
+      this.solvedCategories.length > 0 ? this.#centerHubTile(remainingTiles) : remainingTiles;
 
     this.guesses = play?.state.guesses ?? [];
     this.mistakes = play?.state.mistakes ?? 0;
@@ -172,6 +192,15 @@ export class FourByThreeGame extends GameElement {
     this.feedback = null;
     this.confirmingReset = false;
     this.showNotes = false;
+    this.shareCopied = false;
+  }
+
+  #centerHubTile(tiles: BoardTile[]): BoardTile[] {
+    const hubTile = tiles.find((tile) => tile.isHub);
+    if (!hubTile) return tiles;
+    const others = tiles.filter((tile) => !tile.isHub);
+    const mid = Math.floor(others.length / 2);
+    return [...others.slice(0, mid), hubTile, ...others.slice(mid)];
   }
 
   #toggleTile(tileId: number): void {
@@ -270,7 +299,9 @@ export class FourByThreeGame extends GameElement {
       this.selectedIds = [];
       this.tiles = isComplete
         ? []
-        : this.tiles.filter((tile) => tile.isHub || !nextSolvedIds.has(tile.categoryId ?? -1));
+        : this.#centerHubTile(
+            this.tiles.filter((tile) => tile.isHub || !nextSolvedIds.has(tile.categoryId ?? -1)),
+          );
 
       if (isComplete) {
         this.feedback = { text: "All four categories solved!", tone: "success" };
@@ -326,6 +357,70 @@ export class FourByThreeGame extends GameElement {
     if (this.date) void this.loadDate(this.date);
   };
 
+  #buildShareText(): string {
+    if (!this.#puzzle) return "";
+
+    const tileTierById = new Map<number, number>();
+    for (const cat of this.#allCategories) {
+      const tier = Math.min(Math.max(cat.difficulty, 0), 3);
+      tileTierById.set(cat.cardIds[0], tier);
+      tileTierById.set(cat.cardIds[1], tier);
+    }
+
+    const emojiRows = this.guesses.map((guessStr) => {
+      const ids = guessStr
+        .split(",")
+        .map((part) => Number.parseInt(part, 10))
+        .filter((id) => !Number.isNaN(id));
+
+      const matched = this.#allCategories.find((cat) => {
+        const target = [HUB_TILE_ID, cat.cardIds[0], cat.cardIds[1]].sort((a, b) => a - b);
+        const sorted = [...ids].sort((a, b) => a - b);
+        return target.length === sorted.length && target.every((id, idx) => id === sorted[idx]);
+      });
+
+      if (matched) {
+        const tier = Math.min(Math.max(matched.difficulty, 0), 3);
+        return (TIER_EMOJIS[tier] ?? "⬜").repeat(GROUP_SIZE);
+      }
+
+      return ids
+        .map((id) => {
+          if (id === HUB_TILE_ID) return "⬜";
+          const tier = tileTierById.get(id);
+          return tier !== undefined ? (TIER_EMOJIS[tier] ?? "⬜") : "⬜";
+        })
+        .join("");
+    });
+
+    const puzzleNumber = getFourByThreePuzzleNumber(this.#puzzle.printDate);
+    const puzzleLine =
+      puzzleNumber !== null
+        ? `Puzzle #${puzzleNumber} (${this.#puzzle.printDate})`
+        : this.#puzzle.printDate;
+
+    return ["Four by Three", puzzleLine, ...emojiRows].join("\n");
+  }
+
+  #shareResults = async (): Promise<void> => {
+    const text = this.#buildShareText();
+    if (!text) return;
+    const copied = await copyToClipboard(text);
+    if (copied) {
+      this.shareCopied = true;
+      this.feedback = { text: "Results copied to clipboard.", tone: "success" };
+      if (this.#shareResetTimer !== null) {
+        window.clearTimeout(this.#shareResetTimer);
+      }
+      this.#shareResetTimer = window.setTimeout(() => {
+        this.shareCopied = false;
+        this.#shareResetTimer = null;
+      }, 2000);
+    } else {
+      this.feedback = { text: "Unable to copy results to clipboard.", tone: "warning" };
+    }
+  };
+
   override render(): TemplateResult {
     if (this.#loader.status === "loading" || this.#loader.status === "idle") {
       return this.renderLoadingState(`Loading Four by Three for ${this.date || "today"}...`);
@@ -341,8 +436,8 @@ export class FourByThreeGame extends GameElement {
     const totalCategories = this.#allCategories.length;
     const isComplete = this.solvedCategories.length === totalCategories;
     const hubDiscovered = this.solvedCategories.length > 0;
-    const hasProgress = this.guesses.length > 0 || this.solvedCategories.length > 0;
     const hasNotes = this.solvedCategories.some((c) => Boolean(c.definitions));
+    const displayTiles = hubDiscovered ? this.#centerHubTile(this.tiles) : this.tiles;
 
     return html`
       <div class="board">
@@ -410,8 +505,18 @@ export class FourByThreeGame extends GameElement {
         ${
           !isComplete
             ? html`
-                <div class="cards-grid" role="group" aria-label="Four by Three words">
-                  ${this.tiles.map((tile) => {
+                <div
+                  class=${classMap({
+                    "cards-grid": true,
+                    "cards-grid--hub-center": hubDiscovered,
+                    "cards-grid--count-7": hubDiscovered && displayTiles.length === 7,
+                    "cards-grid--count-5": hubDiscovered && displayTiles.length === 5,
+                    "cards-grid--count-3": hubDiscovered && displayTiles.length === 3,
+                  })}
+                  role="group"
+                  aria-label="Four by Three words"
+                >
+                  ${displayTiles.map((tile) => {
                     const isSelected = this.selectedIds.includes(tile.id);
                     const isKnownHub = tile.isHub && hubDiscovered;
                     return html`
@@ -432,57 +537,42 @@ export class FourByThreeGame extends GameElement {
                     `;
                   })}
                 </div>
-              `
-            : this.renderVictorySummary(
-                "All 4 categories solved",
-                `${this.guesses.length} ${this.guesses.length === 1 ? "guess" : "guesses"} · ${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"} · Hub: ${this.#hubWord}`,
-                html`
-                  ${
-                    hasNotes
-                      ? html`
-                          <button type="button" class="action-btn" @click=${this.#toggleNotes}>
-                            ${this.showNotes ? "Hide Notes" : "Show Notes"}
-                          </button>
-                        `
-                      : nothing
-                  }
-                  <button type="button" class="action-btn" @click=${this.#requestReset}>
-                    Play Again
+
+                <div class="controls controls--thumb">
+                  <!-- Shuffle and Deselect commented out while evaluating thumb-zone controls
+                  <button type="button" class="action-btn" @click=\${this.#shuffleTiles}>
+                    Shuffle
                   </button>
-                `,
-              )
-        }
-        ${
-          this.confirmingReset
-            ? this.renderResetConfirm(
-                "Reset progress for this puzzle?",
-                this.#confirmReset,
-                this.#cancelReset,
-                "Reset Puzzle",
-              )
-            : !isComplete
-              ? html`
-                  <div class="controls controls--thumb">
-                    <!-- Shuffle and Deselect commented out while evaluating thumb-zone controls
-                    <button type="button" class="action-btn" @click=\${this.#shuffleTiles}>
-                      Shuffle
-                    </button>
-                    <button
-                      type="button"
-                      class="action-btn"
-                      ?disabled=\${this.selectedIds.length === 0}
-                      @click=\${this.#deselectAll}
-                    >
-                      Deselect
-                    </button>
-                    -->
+                  <button
+                    type="button"
+                    class="action-btn"
+                    ?disabled=\${this.selectedIds.length === 0}
+                    @click=\${this.#deselectAll}
+                  >
+                    Deselect
+                  </button>
+                  -->
+                  <button
+                    type="button"
+                    class="action-btn action-btn--primary"
+                    ?disabled=${this.selectedIds.length !== GROUP_SIZE}
+                    @click=${this.#submitGuess}
+                  >
+                    Guess
+                  </button>
+                </div>
+              `
+            : html`
+                ${this.renderVictorySummary(
+                  "All 4 categories solved",
+                  `${this.guesses.length} ${this.guesses.length === 1 ? "guess" : "guesses"} · ${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"} · Hub: ${this.#hubWord}`,
+                  html`
                     <button
                       type="button"
                       class="action-btn action-btn--primary"
-                      ?disabled=${this.selectedIds.length !== GROUP_SIZE}
-                      @click=${this.#submitGuess}
+                      @click=${this.#shareResults}
                     >
-                      Submit
+                      ${this.shareCopied ? "Copied!" : "Share"}
                     </button>
                     ${
                       hasNotes
@@ -493,18 +583,22 @@ export class FourByThreeGame extends GameElement {
                           `
                         : nothing
                     }
-                    ${
-                      hasProgress
-                        ? html`
-                            <button type="button" class="action-btn" @click=${this.#requestReset}>
-                              Reset
-                            </button>
-                          `
-                        : nothing
-                    }
-                  </div>
-                `
-              : nothing
+                    <button type="button" class="action-btn" @click=${this.#requestReset}>
+                      Play Again
+                    </button>
+                  `,
+                )}
+                ${
+                  this.confirmingReset
+                    ? this.renderResetConfirm(
+                        "Clear saved progress and play again?",
+                        this.#confirmReset,
+                        this.#cancelReset,
+                        "Play Again",
+                      )
+                    : nothing
+                }
+              `
         }
       </div>
     `;

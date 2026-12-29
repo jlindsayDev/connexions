@@ -4,6 +4,7 @@ import { ConnectionsBaseGame } from "./connections-base.ts";
 
 export class Connections3x3Game extends ConnectionsBaseGame {
   readonly gameId: GameId = "weekly-connections";
+  readonly shareTitle = "Connections 3x3";
   readonly groupSize = 3;
   readonly gridColumns = 3;
 
