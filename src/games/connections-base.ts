@@ -7,6 +7,7 @@ import { sharedStyles } from "../styles/index.ts";
 import {
   type Card,
   type Category,
+  type ConnectionsDifficulty,
   type ConnectionsPlayState,
   type PlayRecord,
   type Puzzle as PuzzleData,
@@ -23,6 +24,28 @@ interface LoadedConnectionsData {
   puzzle: PuzzleData;
   play: PlayRecord<ConnectionsPlayState> | undefined;
 }
+
+const DIFFICULTY_MODES: readonly {
+  id: ConnectionsDifficulty;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    id: "easy",
+    label: "Easy",
+    hint: "Easy: wrong guesses highlight cards with their category color.",
+  },
+  {
+    id: "normal",
+    label: "Normal",
+    hint: "Normal: shows One Away and Even Split hints.",
+  },
+  {
+    id: "hard",
+    label: "Hard",
+    hint: "Hard: hides One Away and Even Split hints.",
+  },
+];
 
 /**
  * Shared Lit base class for Connections variants (4x4 daily and 3x3 weekly).
@@ -42,6 +65,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
     selectedIds: { state: true },
     guesses: { state: true },
     mistakes: { state: true },
+    difficulty: { state: true },
     feedback: { state: true },
     confirmingReset: { state: true },
     shareCopied: { state: true },
@@ -52,6 +76,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
   declare selectedIds: number[];
   declare guesses: string[];
   declare mistakes: number;
+  declare difficulty: ConnectionsDifficulty;
   declare feedback: FeedbackMessage | null;
   declare confirmingReset: boolean;
   declare shareCopied: boolean;
@@ -59,7 +84,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
   #loader = new AsyncLoaderController<LoadedConnectionsData>(this);
   #puzzle: PuzzleData | null = null;
   #startedAt: string | null = null;
-  #shareResetTimer: number | null = null;
+  #shareResetTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     super();
@@ -68,6 +93,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.selectedIds = [];
     this.guesses = [];
     this.mistakes = 0;
+    this.difficulty = "normal";
     this.feedback = null;
     this.confirmingReset = false;
     this.shareCopied = false;
@@ -75,7 +101,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
 
   override disconnectedCallback(): void {
     if (this.#shareResetTimer !== null) {
-      window.clearTimeout(this.#shareResetTimer);
+      clearTimeout(this.#shareResetTimer);
       this.#shareResetTimer = null;
     }
     super.disconnectedCallback();
@@ -100,6 +126,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
   protected override async loadDate(date: string): Promise<void> {
     this.onDateChanged();
     this.selectedIds = [];
+    this.difficulty = "normal";
     this.feedback = null;
     this.confirmingReset = false;
     this.shareCopied = false;
@@ -120,6 +147,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.#startedAt = saved?.started_at ?? null;
     this.guesses = saved?.state.guesses ?? [];
     this.mistakes = saved?.state.mistakes ?? 0;
+    this.difficulty = saved?.state.difficulty ?? "normal";
 
     const solvedIdSet = new Set(saved?.state.solvedCategoryIds ?? []);
     const solvedCategories: Category[] = [];
@@ -166,11 +194,31 @@ export abstract class ConnectionsBaseGame extends GameElement {
         guesses: [...this.guesses],
         solvedCategoryIds: this.guessedCategories.map((c) => c.id),
         mistakes: this.mistakes,
+        difficulty: this.difficulty,
       },
     };
 
     await db.savePlay(record);
     this.emitProgress(status, { score, maxScore, won: completed });
+  }
+
+  #setDifficulty(mode: ConnectionsDifficulty): void {
+    if (this.guesses.length > 0) return;
+    this.difficulty = mode;
+    const selected = DIFFICULTY_MODES.find((entry) => entry.id === mode);
+    this.feedback = selected ? { text: selected.hint, tone: "info" } : null;
+  }
+
+  #getHintedCardIds(): Set<number> {
+    const hinted = new Set<number>();
+    if (this.difficulty !== "easy" || this.guesses.length === 0) return hinted;
+    for (const guessStr of this.guesses) {
+      for (const idStr of guessStr.split(",")) {
+        const id = Number.parseInt(idStr, 10);
+        if (Number.isFinite(id)) hinted.add(id);
+      }
+    }
+    return hinted;
   }
 
   #toggleCard(cardId: number): void {
@@ -196,7 +244,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
   #submitGuess = async (): Promise<void> => {
     if (!this.#puzzle || this.selectedIds.length !== this.groupSize) return;
 
-    const guessStr = [...this.selectedIds].map(String).sort().join(",");
+    const guessStr = this.selectedIds.map(String).toSorted().join(",");
 
     if (this.guesses.includes(guessStr)) {
       this.feedback = { text: "Already guessed that combination.", tone: "info" };
@@ -231,11 +279,13 @@ export abstract class ConnectionsBaseGame extends GameElement {
 
     this.mistakes += 1;
 
-    if (grouped.size === 2) {
-      const hasSingleton = Array.from(grouped.values()).some((items) => items.length === 1);
+    if (this.difficulty === "hard") {
+      this.feedback = { text: "Not quite. Try another grouping.", tone: "neutral" };
+    } else if (grouped.size === 2) {
+      const hasSingleton = grouped.values().some((items) => items.length === 1);
       this.feedback = hasSingleton
         ? { text: "One away.", tone: "warning" }
-        : { text: "Not quite — split across two groups.", tone: "neutral" };
+        : { text: "Even split.", tone: "neutral" };
     } else {
       this.feedback = { text: "Not quite. Try another grouping.", tone: "neutral" };
     }
@@ -259,6 +309,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.selectedIds = [];
     this.guesses = [];
     this.mistakes = 0;
+    this.difficulty = "normal";
     this.#startedAt = null;
     this.confirmingReset = false;
     this.feedback = { text: "Puzzle reset.", tone: "info" };
@@ -313,9 +364,9 @@ export abstract class ConnectionsBaseGame extends GameElement {
       this.shareCopied = true;
       this.feedback = { text: "Results copied to clipboard.", tone: "success" };
       if (this.#shareResetTimer !== null) {
-        window.clearTimeout(this.#shareResetTimer);
+        clearTimeout(this.#shareResetTimer);
       }
-      this.#shareResetTimer = window.setTimeout(() => {
+      this.#shareResetTimer = setTimeout(() => {
         this.shareCopied = false;
         this.#shareResetTimer = null;
       }, 2000);
@@ -346,11 +397,56 @@ export abstract class ConnectionsBaseGame extends GameElement {
     const totalCategories = this.#puzzle.categories.length;
     const isComplete = totalCategories > 0 && this.guessedCategories.length === totalCategories;
     const guessCount = this.guesses.length;
-    const rightMeta = `${this.#puzzle.author ? `${this.#puzzle.author} · ` : ""}${guessCount} ${guessCount === 1 ? "guess" : "guesses"}`;
+    const canSelectDifficulty = !isComplete && guessCount === 0;
+    const difficultyLabel =
+      DIFFICULTY_MODES.find((entry) => entry.id === this.difficulty)?.label ?? "Normal";
+    const metaParts: string[] = [];
+    if (this.#puzzle.author) metaParts.push(this.#puzzle.author);
+    if (guessCount > 0 && this.difficulty !== "normal") metaParts.push(difficultyLabel);
+    metaParts.push(`${guessCount} ${guessCount === 1 ? "guess" : "guesses"}`);
+    const rightMeta = metaParts.join(" · ");
+
+    const hintedCardIds = this.#getHintedCardIds();
+    const categoryTierById = new Map<number, number>(
+      this.#puzzle.categories.map((category) => [category.id, category.difficulty]),
+    );
+    const victoryMeta = `Completed in ${guessCount} ${guessCount === 1 ? "guess" : "guesses"} · ${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"}${this.difficulty !== "normal" ? ` · ${difficultyLabel}` : ""}`;
 
     return html`
       <div class="board" style="--grid-columns: ${this.gridColumns}">
         ${this.renderMetaBar(this.#puzzle.printDate, rightMeta)}
+        ${
+          canSelectDifficulty
+            ? html`
+                <div class="difficulty-bar">
+                  <span class="difficulty-label" id="difficulty-label">Difficulty</span>
+                  <div
+                    class="difficulty-group"
+                    role="radiogroup"
+                    aria-labelledby="difficulty-label"
+                  >
+                    ${DIFFICULTY_MODES.map(
+                      (mode) => html`
+                        <button
+                          type="button"
+                          role="radio"
+                          class=${classMap({
+                            "difficulty-option": true,
+                            "difficulty-option--active": this.difficulty === mode.id,
+                          })}
+                          aria-checked=${this.difficulty === mode.id ? "true" : "false"}
+                          title=${mode.hint}
+                          @click=${() => this.#setDifficulty(mode.id)}
+                        >
+                          ${mode.label}
+                        </button>
+                      `,
+                    )}
+                  </div>
+                </div>
+              `
+            : nothing
+        }
         ${this.renderFeedback(this.feedback)}
         ${
           this.guessedCategories.length > 0
@@ -379,14 +475,29 @@ export abstract class ConnectionsBaseGame extends GameElement {
                 <div class="cards-grid" role="group" aria-label="Puzzle words">
                   ${this.cards.map((card) => {
                     const selected = this.selectedIds.includes(card.id);
+                    const hintedTier = hintedCardIds.has(card.id)
+                      ? categoryTierById.get(card.categoryId)
+                      : undefined;
+                    const hintLabel =
+                      hintedTier !== undefined
+                        ? `${DIFFICULTY_LABELS[hintedTier] ?? `Tier ${hintedTier + 1}`} category`
+                        : undefined;
                     return html`
                       <button
                         type="button"
-                        class=${classMap({ "card-tile": true, "card-tile--selected": selected })}
+                        class=${classMap({
+                          "card-tile": true,
+                          "card-tile--selected": selected,
+                          "card-tile--hint-0": hintedTier === 0,
+                          "card-tile--hint-1": hintedTier === 1,
+                          "card-tile--hint-2": hintedTier === 2,
+                          "card-tile--hint-3": hintedTier === 3,
+                        })}
                         aria-pressed=${selected ? "true" : "false"}
+                        title=${hintLabel ?? nothing}
                         @click=${() => this.#toggleCard(card.id)}
                       >
-                        ${fromBase64(card.content)}
+                        ${this.renderCardWord(fromBase64(card.content))}
                       </button>
                     `;
                   })}
@@ -419,7 +530,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
             : html`
                 ${this.renderVictorySummary(
                   `All ${totalCategories} categories solved`,
-                  `Completed in ${guessCount} ${guessCount === 1 ? "guess" : "guesses"} · ${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"}`,
+                  victoryMeta,
                   html`
                     <button
                       type="button"

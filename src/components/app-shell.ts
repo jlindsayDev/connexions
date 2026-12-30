@@ -20,14 +20,14 @@ type MobileView = "hub" | "play";
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const parseYearMonth = (isoDate: string): { year: number; month: number } => {
-  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) {
+  const groups = isoDate.match(/^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/)?.groups;
+  if (!groups) {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
   }
   return {
-    year: Number.parseInt(match[1], 10),
-    month: Number.parseInt(match[2], 10) - 1,
+    year: Number.parseInt(groups.year, 10),
+    month: Number.parseInt(groups.month, 10) - 1,
   };
 };
 
@@ -68,6 +68,7 @@ export class ConnexionsApp extends LitElement {
   #viewedYear: number;
   #viewedMonth: number;
   #selectedByCadence: Record<GameCadence, string>;
+  #listeners: AbortController | null = null;
 
   constructor() {
     super();
@@ -93,12 +94,16 @@ export class ConnexionsApp extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    window.addEventListener("popstate", this.#handlePopState);
+    this.#listeners = new AbortController();
+    window.addEventListener("popstate", this.#handlePopState, {
+      signal: this.#listeners.signal,
+    });
     void this.#refreshGameData(this.activeGameId, this.#viewedYear, this.#viewedMonth);
   }
 
   override disconnectedCallback(): void {
-    window.removeEventListener("popstate", this.#handlePopState);
+    this.#listeners?.abort();
+    this.#listeners = null;
     super.disconnectedCallback();
   }
 
@@ -345,10 +350,10 @@ export class ConnexionsApp extends LitElement {
               &larr; Archive
             </button>
 
-            <div class="play-context">
+            <hgroup class="play-context">
               <h2 class="play-game-title">${activeGame.label}</h2>
               <p class="play-game-sub">${activeGame.description}</p>
-            </div>
+            </hgroup>
 
             <div class="date-stepper" role="group" aria-label="Navigate puzzle dates">
               <button
@@ -359,7 +364,7 @@ export class ConnexionsApp extends LitElement {
               >
                 &lsaquo;
               </button>
-              <span class="stepper-date">${this.selectedDate}</span>
+              <time class="stepper-date" datetime=${this.selectedDate}>${this.selectedDate}</time>
               <button
                 type="button"
                 class="action-btn action-btn--subtle action-btn--icon"

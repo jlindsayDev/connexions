@@ -19,6 +19,10 @@ export default defineConfig(async ({ command }) => {
 
   return {
     plugins,
+    build: {
+      target: "esnext",
+      cssTarget: "esnext",
+    },
     server: {
       host: "0.0.0.0",
       port: 3000,

@@ -8,6 +8,7 @@ import {
   type TemplateResult,
 } from "lit";
 import { classMap } from "lit/directives/class-map.js";
+import { measureCardFitEms, onCardFontsReady } from "../lib/text-fit.ts";
 import { sharedStyles } from "../styles/index.ts";
 import type { GameId, GameLifecycleState, GameProgressDetail, PuzzleStatus } from "../types.ts";
 
@@ -87,9 +88,23 @@ export abstract class GameElement extends LitElement {
 
   abstract readonly gameId: GameId;
 
+  #fontAbort: AbortController | null = null;
+
   constructor() {
     super();
     this.date = "";
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#fontAbort = new AbortController();
+    onCardFontsReady(() => this.requestUpdate(), this.#fontAbort.signal);
+  }
+
+  override disconnectedCallback(): void {
+    this.#fontAbort?.abort();
+    this.#fontAbort = null;
+    super.disconnectedCallback();
   }
 
   protected abstract loadDate(date: string): Promise<void>;
@@ -98,6 +113,20 @@ export abstract class GameElement extends LitElement {
     if (changedProperties.has("date") && this.date) {
       void this.loadDate(this.date);
     }
+  }
+
+  protected renderCardWord(word: string): TemplateResult {
+    const trimmed = word.trim();
+    const wordEms = measureCardFitEms(trimmed);
+    const isSingle = !/\s/.test(trimmed);
+    return html`
+      <span
+        class=${classMap({ "card-word": true, "card-word--single": isSingle })}
+        style="--word-ems: ${wordEms}"
+      >
+        ${trimmed}
+      </span>
+    `;
   }
 
   protected emitProgress(
@@ -156,7 +185,7 @@ export abstract class GameElement extends LitElement {
     return html`
       <div class="meta-bar">
         <div>
-          <span class="meta-date">${dateLabel}</span>
+          <time class="meta-date" datetime=${dateLabel}>${dateLabel}</time>
           ${leftSuffix ? html` <span>· ${leftSuffix}</span>` : null}
         </div>
         <div>${rightContent}</div>
@@ -174,7 +203,7 @@ export abstract class GameElement extends LitElement {
       "feedback--info": tone === "info",
     });
 
-    return html` <div class=${classes} role="status" aria-live="polite">${text}</div> `;
+    return html`<output class=${classes}>${text}</output>`;
   }
 
   protected renderResetConfirm(

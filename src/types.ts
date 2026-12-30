@@ -46,10 +46,13 @@ export interface GameProgressDetail {
   won?: boolean;
 }
 
+export type ConnectionsDifficulty = "easy" | "normal" | "hard";
+
 export interface ConnectionsPlayState {
   guesses: string[];
   solvedCategoryIds: number[];
   mistakes: number;
+  difficulty?: ConnectionsDifficulty;
 }
 
 export interface WordleInOneRoundAttempt {

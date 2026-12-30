@@ -70,22 +70,19 @@ const formatPercent = (ratio: number, decimals = 0): string => {
   return `${(clamped * 100).toFixed(decimals)}%`;
 };
 
-const formatCount = (value: number): string => new Intl.NumberFormat().format(Math.round(value));
+const COUNT_FORMATTER = new Intl.NumberFormat();
+const ORDINAL_RULES = new Intl.PluralRules("en-US", { type: "ordinal" });
+const ORDINAL_SUFFIXES: Partial<Record<Intl.LDMLPluralRule, string>> = {
+  one: "st",
+  two: "nd",
+  few: "rd",
+};
+
+const formatCount = (value: number): string => COUNT_FORMATTER.format(Math.round(value));
 
 const formatOrdinal = (value: number): string => {
   const rounded = Math.round(value);
-  const mod100 = rounded % 100;
-  if (mod100 >= 11 && mod100 <= 13) return `${rounded}th`;
-  switch (rounded % 10) {
-    case 1:
-      return `${rounded}st`;
-    case 2:
-      return `${rounded}nd`;
-    case 3:
-      return `${rounded}rd`;
-    default:
-      return `${rounded}th`;
-  }
+  return `${rounded}${ORDINAL_SUFFIXES[ORDINAL_RULES.select(rounded)] ?? "th"}`;
 };
 
 const computeDifficultyRating = (winRate: number): { score: string; label: string } => {
@@ -116,7 +113,7 @@ const aggregateBranchMoves = (
     }
   }
 
-  const ranked = Array.from(byCode.values()).toSorted((a, b) => b.players - a.players);
+  const ranked = [...byCode.values()].toSorted((a, b) => b.players - a.players);
   return { totalPlayers, byCode, ranked };
 };
 
@@ -404,10 +401,7 @@ export class ConnectionsBotView extends LitElement {
         }
       } else {
         mistakesSoFar += 1;
-        if (
-          grouped.size === 2 &&
-          Array.from(grouped.values()).some((group) => group.length === 1)
-        ) {
+        if (grouped.size === 2 && grouped.values().some((group) => group.length === 1)) {
           outcome = "one-away";
         }
       }
@@ -459,10 +453,10 @@ export class ConnectionsBotView extends LitElement {
       return html`
         <div class="bot-view">
           <div class="bot-topbar">
-            <div class="bot-heading">
+            <hgroup class="bot-heading">
               <h2 class="bot-title">Connections Bot</h2>
-              <p class="bot-subtitle">${this.date}</p>
-            </div>
+              <p class="bot-subtitle"><time datetime=${this.date}>${this.date}</time></p>
+            </hgroup>
             <button type="button" class="action-btn" @click=${this.#close}>← Back to Puzzle</button>
           </div>
           <div class="state-panel" role="status" aria-live="polite">
@@ -476,10 +470,10 @@ export class ConnectionsBotView extends LitElement {
       return html`
         <div class="bot-view">
           <div class="bot-topbar">
-            <div class="bot-heading">
+            <hgroup class="bot-heading">
               <h2 class="bot-title">Connections Bot</h2>
-              <p class="bot-subtitle">${this.date}</p>
-            </div>
+              <p class="bot-subtitle"><time datetime=${this.date}>${this.date}</time></p>
+            </hgroup>
             <button type="button" class="action-btn" @click=${this.#close}>← Back to Puzzle</button>
           </div>
           <div class="state-panel" role="alert">
@@ -636,12 +630,13 @@ export class ConnectionsBotView extends LitElement {
     return html`
       <div class="bot-view">
         <div class="bot-topbar">
-          <div class="bot-heading">
+          <hgroup class="bot-heading">
             <h2 class="bot-title">Connections Bot</h2>
             <p class="bot-subtitle">
-              ${stats.printDate} · Based on ${formatCount(stats.totalPlayers)} games
+              <time datetime=${stats.printDate}>${stats.printDate}</time> · Based on
+              ${formatCount(stats.totalPlayers)} games
             </p>
-          </div>
+          </hgroup>
           <div class="topbar-actions">
             ${
               !isCompleted

@@ -24,128 +24,128 @@ const getDB = (): Promise<IDBDatabase> => {
     return Promise.resolve(dbInstance);
   }
 
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+  const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>();
+  const request = indexedDB.open(DB_NAME, DB_VERSION);
 
-    request.onupgradeneeded = (event) => {
-      const db = (event.target as IDBOpenDBRequest).result;
-      const tx = (event.target as IDBOpenDBRequest).transaction;
+  request.onupgradeneeded = (event) => {
+    const db = (event.target as IDBOpenDBRequest).result;
+    const tx = (event.target as IDBOpenDBRequest).transaction;
 
-      if (!db.objectStoreNames.contains("puzzles")) {
-        const store = db.createObjectStore("puzzles", {
-          keyPath: "id",
-          autoIncrement: true,
-        });
-        store.createIndex("print_date", "print_date", { unique: true });
-      }
+    if (!db.objectStoreNames.contains("puzzles")) {
+      const store = db.createObjectStore("puzzles", {
+        keyPath: "id",
+        autoIncrement: true,
+      });
+      store.createIndex("print_date", "print_date", { unique: true });
+    }
 
-      if (!db.objectStoreNames.contains("categories")) {
-        const store = db.createObjectStore("categories", {
-          keyPath: "id",
-          autoIncrement: true,
-        });
-        store.createIndex("puzzle_id", "puzzle_id", { unique: false });
-      }
+    if (!db.objectStoreNames.contains("categories")) {
+      const store = db.createObjectStore("categories", {
+        keyPath: "id",
+        autoIncrement: true,
+      });
+      store.createIndex("puzzle_id", "puzzle_id", { unique: false });
+    }
 
-      if (!db.objectStoreNames.contains("cards")) {
-        const store = db.createObjectStore("cards", {
-          keyPath: "id",
-          autoIncrement: true,
-        });
-        store.createIndex("puzzle_id", "puzzle_id", { unique: false });
-        store.createIndex("category_id", "category_id", {
-          unique: false,
-        });
-      }
+    if (!db.objectStoreNames.contains("cards")) {
+      const store = db.createObjectStore("cards", {
+        keyPath: "id",
+        autoIncrement: true,
+      });
+      store.createIndex("puzzle_id", "puzzle_id", { unique: false });
+      store.createIndex("category_id", "category_id", {
+        unique: false,
+      });
+    }
 
-      if (!db.objectStoreNames.contains("guesses")) {
-        const store = db.createObjectStore("guesses", {
-          keyPath: "id",
-          autoIncrement: true,
-        });
-        store.createIndex("puzzle_id", "puzzle_id", { unique: false });
-        store.createIndex("puzzle_guess", ["puzzle_id", "guess"], {
-          unique: false,
-        });
-      }
+    if (!db.objectStoreNames.contains("guesses")) {
+      const store = db.createObjectStore("guesses", {
+        keyPath: "id",
+        autoIncrement: true,
+      });
+      store.createIndex("puzzle_id", "puzzle_id", { unique: false });
+      store.createIndex("puzzle_guess", ["puzzle_id", "guess"], {
+        unique: false,
+      });
+    }
 
-      if (!db.objectStoreNames.contains("plays")) {
-        const playsStore = db.createObjectStore("plays", {
-          keyPath: ["game_id", "print_date"],
-        });
-        playsStore.createIndex("by_game", "game_id", { unique: false });
+    if (!db.objectStoreNames.contains("plays")) {
+      const playsStore = db.createObjectStore("plays", {
+        keyPath: ["game_id", "print_date"],
+      });
+      playsStore.createIndex("by_game", "game_id", { unique: false });
 
-        // Migrate existing v1 daily-connections puzzles & guesses into the unified v2 plays store
-        if (event.oldVersion === 1 && tx) {
-          const puzzleStore = tx.objectStore("puzzles");
-          const guessStore = tx.objectStore("guesses");
-          const puzzlesReq = puzzleStore.getAll() as IDBRequest<StoredPuzzle[]>;
-          const guessesReq = guessStore.getAll() as IDBRequest<StoredGuess[]>;
+      // Migrate existing v1 daily-connections puzzles & guesses into the unified v2 plays store
+      if (event.oldVersion === 1 && tx) {
+        const puzzleStore = tx.objectStore("puzzles");
+        const guessStore = tx.objectStore("guesses");
+        const puzzlesReq = puzzleStore.getAll() as IDBRequest<StoredPuzzle[]>;
+        const guessesReq = guessStore.getAll() as IDBRequest<StoredGuess[]>;
 
-          puzzlesReq.onsuccess = () => {
-            const oldPuzzles = puzzlesReq.result;
-            guessesReq.onsuccess = () => {
-              const guessesByPuzzle = Map.groupBy(guessesReq.result, (g) => g.puzzle_id);
-              const nowIso = new Date().toISOString();
+        puzzlesReq.onsuccess = () => {
+          const oldPuzzles = puzzlesReq.result;
+          guessesReq.onsuccess = () => {
+            const guessesByPuzzle = Map.groupBy(guessesReq.result, (g) => g.puzzle_id);
+            const nowIso = new Date().toISOString();
 
-              for (const oldPuzzle of oldPuzzles) {
-                const puzzleGuesses = guessesByPuzzle.get(oldPuzzle.id) ?? [];
-                const solvedCategoryIds = Array.from(
-                  new Set(
-                    puzzleGuesses
-                      .map((g) => g.category_id)
-                      .filter((cid): cid is number => cid !== null),
-                  ),
-                );
-                const mistakes = puzzleGuesses.filter((g) => g.category_id === null).length;
-                const completed =
-                  oldPuzzle.status === PuzzleStatus.Completed || solvedCategoryIds.length >= 4;
-                const status = completed
-                  ? PuzzleStatus.Completed
-                  : oldPuzzle.status === PuzzleStatus.InProgress || puzzleGuesses.length > 0
-                    ? PuzzleStatus.InProgress
-                    : PuzzleStatus.NotAttempted;
+            for (const oldPuzzle of oldPuzzles) {
+              const puzzleGuesses = guessesByPuzzle.get(oldPuzzle.id) ?? [];
+              const solvedCategoryIds = [
+                ...new Set(
+                  puzzleGuesses
+                    .map((g) => g.category_id)
+                    .filter((cid): cid is number => cid !== null),
+                ),
+              ];
+              const mistakes = puzzleGuesses.filter((g) => g.category_id === null).length;
+              const completed =
+                oldPuzzle.status === PuzzleStatus.Completed || solvedCategoryIds.length >= 4;
+              const status = completed
+                ? PuzzleStatus.Completed
+                : oldPuzzle.status === PuzzleStatus.InProgress || puzzleGuesses.length > 0
+                  ? PuzzleStatus.InProgress
+                  : PuzzleStatus.NotAttempted;
 
-                if (status === PuzzleStatus.NotAttempted) continue;
+              if (status === PuzzleStatus.NotAttempted) continue;
 
-                const migrated: PlayRecord<ConnectionsPlayState> = {
-                  game_id: "daily-connections",
-                  print_date: oldPuzzle.print_date,
-                  status,
-                  won: completed,
-                  attempts: puzzleGuesses.length,
-                  score: solvedCategoryIds.length,
-                  max_score: 4,
-                  started_at: nowIso,
-                  completed_at: completed ? nowIso : null,
-                  state: {
-                    guesses: puzzleGuesses.map((g) => g.guess),
-                    solvedCategoryIds,
-                    mistakes,
-                  },
-                };
-                playsStore.put(migrated);
-              }
-            };
+              const migrated: PlayRecord<ConnectionsPlayState> = {
+                game_id: "daily-connections",
+                print_date: oldPuzzle.print_date,
+                status,
+                won: completed,
+                attempts: puzzleGuesses.length,
+                score: solvedCategoryIds.length,
+                max_score: 4,
+                started_at: nowIso,
+                completed_at: completed ? nowIso : null,
+                state: {
+                  guesses: puzzleGuesses.map((g) => g.guess),
+                  solvedCategoryIds,
+                  mistakes,
+                },
+              };
+              playsStore.put(migrated);
+            }
           };
-        }
+        };
       }
-    };
+    }
+  };
 
-    request.onsuccess = (event) => {
-      dbInstance = (event.target as IDBOpenDBRequest).result;
-      resolve(dbInstance);
-    };
+  request.onsuccess = () => {
+    dbInstance = request.result;
+    resolve(dbInstance);
+  };
 
-    request.onerror = (event) => reject((event.target as IDBOpenDBRequest).error);
-  });
+  request.onerror = () => reject(request.error);
+  return promise;
 };
 
 const toPromise = <T>(request: IDBRequest<T>): Promise<T> => {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
+  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+  return promise;
 };
 
 export const getPlay = async <TState extends PlayState = PlayState>(
@@ -233,7 +233,7 @@ export const fetchDaysDownloaded = async (date: Date): Promise<Record<number, Pu
   );
 
   const days = puzzles.map(({ print_date, status }) => [
-    Number.parseInt(print_date.substring(8), 10),
+    Number.parseInt(print_date.slice(8), 10),
     status,
   ]);
   return Object.fromEntries(days) as Record<number, PuzzleStatus>;
@@ -395,11 +395,8 @@ export const clearGuesses = async ({ id: puzzle_id }: { id: number }): Promise<v
 export const resetData = async (): Promise<void> => {
   const db = await getDB();
   const tx = db.transaction(db.objectStoreNames, "readwrite");
-  for (let i = 0; i < db.objectStoreNames.length; i++) {
-    const storeName = db.objectStoreNames.item(i);
-    if (storeName) {
-      tx.objectStore(storeName).clear();
-    }
+  for (const storeName of db.objectStoreNames) {
+    tx.objectStore(storeName).clear();
   }
 };
 
@@ -413,7 +410,7 @@ const exportStores = async (db: IDBDatabase, storeNames: string[]): Promise<stri
 };
 
 export const exportData = async (): Promise<void> => {
-  const dateStr = new Date().toISOString().substring(0, 10);
+  const dateStr = new Date().toISOString().slice(0, 10);
   const db = await getDB();
 
   const mainData = await exportStores(db, ["puzzles", "categories", "cards"]);
@@ -426,23 +423,16 @@ export const exportData = async (): Promise<void> => {
 };
 
 const download = async (blob: Blob, filename: string, compress = true): Promise<void> => {
-  let blobUrl: string;
-
-  if (compress) {
-    const compressedStream = blob.stream().pipeThrough(new CompressionStream("gzip"));
-    const compressedBlob = await new Response(compressedStream).blob();
-    blobUrl = URL.createObjectURL(compressedBlob);
-  } else {
-    blobUrl = URL.createObjectURL(blob);
-  }
+  const targetBlob = compress
+    ? await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob()
+    : blob;
+  const blobUrl = URL.createObjectURL(targetBlob);
 
   const aElem = document.createElement("a");
   aElem.href = blobUrl;
   aElem.download = filename;
   aElem.type = "application/json";
-  document.body.appendChild(aElem);
   aElem.click();
-  document.body.removeChild(aElem);
   URL.revokeObjectURL(blobUrl);
 };
 
@@ -465,8 +455,8 @@ export const upload = async (blob: Blob): Promise<void> => {
     }
   }
 
-  return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  tx.oncomplete = () => resolve();
+  tx.onerror = () => reject(tx.error);
+  return promise;
 };

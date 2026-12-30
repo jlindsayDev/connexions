@@ -24,13 +24,17 @@ export interface MonthChangeDetail {
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
+const WEDNESDAY_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
+
+const MONTH_FORMATTER = new Intl.DateTimeFormat(undefined, { month: "long" });
+
 const formatWednesdayLabel = (isoDate: string): string => {
   const [y, m, d] = isoDate.split("-").map((part) => Number.parseInt(part, 10));
-  return new Date(y, m - 1, d).toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
+  return WEDNESDAY_FORMATTER.format(new Date(y, m - 1, d));
 };
 
 const formatWeeklyStatus = (info: DayStatusInfo | undefined): string => {
@@ -75,10 +79,12 @@ export class PuzzleCalendar extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     if (changed.has("selectedDate") && this.selectedDate) {
-      const match = this.selectedDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      if (match) {
-        const nextYear = Number.parseInt(match[1], 10);
-        const nextMonth = Number.parseInt(match[2], 10) - 1;
+      const groups = this.selectedDate.match(
+        /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/,
+      )?.groups;
+      if (groups) {
+        const nextYear = Number.parseInt(groups.year, 10);
+        const nextMonth = Number.parseInt(groups.month, 10) - 1;
         if (nextYear !== this.year || nextMonth !== this.month) {
           this.year = nextYear;
           this.month = nextMonth;
@@ -223,7 +229,7 @@ export class PuzzleCalendar extends LitElement {
               @click=${() => this.#selectDate(dateStr)}
             >
               <span class="week-primary">
-                <span class="week-date">${formatWednesdayLabel(dateStr)}</span>
+                <time class="week-date" datetime=${dateStr}>${formatWednesdayLabel(dateStr)}</time>
                 <span class="week-index">Week ${index + 1}${isCurrent ? " · Latest" : ""}</span>
               </span>
               <span
@@ -243,9 +249,7 @@ export class PuzzleCalendar extends LitElement {
   }
 
   override render(): TemplateResult {
-    const monthName = new Date(this.year, this.month, 1).toLocaleString("default", {
-      month: "long",
-    });
+    const monthName = MONTH_FORMATTER.format(new Date(this.year, this.month, 1));
 
     return html`
       <div class="calendar-wrap">

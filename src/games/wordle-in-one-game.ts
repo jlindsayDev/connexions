@@ -37,12 +37,16 @@ const STATE_PRIORITY: Record<LetterState, number> = {
   correct: 3,
 };
 
+const GRAPHEME_SEGMENTER = new Intl.Segmenter("en", { granularity: "grapheme" });
+const splitGraphemes = (word: string): string[] =>
+  Array.from(GRAPHEME_SEGMENTER.segment(word), ({ segment }) => segment);
+
 /**
  * Standard two-pass Wordle evaluation handling duplicate letters accurately.
  */
 const evaluateWord = (guess: string, solution: string): LetterState[] => {
-  const guessChars = guess.toUpperCase().split("");
-  const solChars = solution.toUpperCase().split("");
+  const guessChars = splitGraphemes(guess.toUpperCase());
+  const solChars = splitGraphemes(solution.toUpperCase());
   const result: LetterState[] = Array<LetterState>(WORD_LENGTH).fill("absent");
   const remaining: Record<string, number> = {};
 
@@ -90,6 +94,7 @@ export class WordleInOneGame extends GameElement {
   #puzzle: WordleInOnePuzzle | null = null;
   #solutions: string[] = [];
   #startedAt: string | null = null;
+  #listeners: AbortController | null = null;
 
   constructor() {
     super();
@@ -102,11 +107,15 @@ export class WordleInOneGame extends GameElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    window.addEventListener("keydown", this.#handleKeydown);
+    this.#listeners = new AbortController();
+    window.addEventListener("keydown", this.#handleKeydown, {
+      signal: this.#listeners.signal,
+    });
   }
 
   override disconnectedCallback(): void {
-    window.removeEventListener("keydown", this.#handleKeydown);
+    this.#listeners?.abort();
+    this.#listeners = null;
     super.disconnectedCallback();
   }
 
@@ -397,18 +406,16 @@ export class WordleInOneGame extends GameElement {
         <div class="rows">
           <span class="row-label">Clue word</span>
           <div class="letter-row" aria-label="Clue row: ${round.start}">
-            ${round.start
-              .split("")
-              .map(
-                (letter, idx) => html`
-                  <div
-                    class="tile tile--${startStates[idx]}"
-                    aria-label="${letter}, ${startStates[idx]}"
-                  >
-                    ${letter}
-                  </div>
-                `,
-              )}
+            ${splitGraphemes(round.start).map(
+              (letter, idx) => html`
+                <div
+                  class="tile tile--${startStates[idx]}"
+                  aria-label="${letter}, ${startStates[idx]}"
+                >
+                  ${letter}
+                </div>
+              `,
+            )}
           </div>
 
           <span class="row-label">Your guess</span>

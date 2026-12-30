@@ -36,7 +36,7 @@
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-muted);
-  padding-bottom: 0.2rem;
+  padding-block-end: 0.2rem;
 }
 
 .day {
@@ -46,7 +46,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.125rem;
-  min-height: 44px;
+  min-block-size: 44px;
   padding: 0.25rem;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
@@ -60,55 +60,50 @@
   transition:
     background-color 150ms ease,
     border-color 150ms ease,
-    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
-}
+    scale 150ms cubic-bezier(0.16, 1, 0.3, 1);
 
-.day:hover,
-.week-row:hover {
-  background: var(--bg-surface-hover);
-}
+  &:hover {
+    background: var(--bg-surface-hover);
+  }
 
-.day:active {
-  transform: scale(0.96);
-}
+  &:active {
+    scale: 0.96;
+  }
 
-.day:focus-visible,
-.week-row:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+  &:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
 
-.day--today,
-.week-row--current {
-  border-color: var(--border-strong);
-  font-weight: 700;
-}
+  &.day--today {
+    border-color: var(--border-strong);
+    font-weight: 700;
+  }
 
-.day--selected,
-.week-row--selected {
-  background: var(--accent-bg);
-  border-color: var(--accent-bg);
-  color: var(--accent-text);
-  font-weight: 700;
-}
+  &.day--selected {
+    background: var(--accent-bg);
+    border-color: var(--accent-bg);
+    color: var(--accent-text);
+    font-weight: 700;
 
-.day--selected:hover,
-.week-row--selected:hover {
-  background: var(--accent-bg);
-  opacity: 0.92;
+    &:hover {
+      background: var(--accent-bg);
+      opacity: 0.92;
+    }
+  }
 }
 
 .status-mark {
   font-size: 0.65rem;
   line-height: 1;
-  height: 0.65rem;
+  block-size: 0.65rem;
   font-weight: 700;
   opacity: 0.85;
 }
 
 .status-bar {
-  width: 12px;
-  height: 2px;
+  inline-size: 12px;
+  block-size: 2px;
   border-radius: 1px;
   background: currentColor;
   opacity: 0.6;
@@ -125,32 +120,64 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  width: 100%;
-  min-height: 48px;
-  padding: 0.65rem 0.875rem;
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding-block: 0.65rem;
+  padding-inline: 0.875rem;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
   color: var(--text-primary);
   font: inherit;
-  text-align: left;
+  text-align: start;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition:
     background-color 150ms ease,
     border-color 150ms ease,
-    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
-}
+    scale 150ms cubic-bezier(0.16, 1, 0.3, 1);
 
-.week-row:active {
-  transform: scale(0.99);
+  &:hover {
+    background: var(--bg-surface-hover);
+  }
+
+  &:active {
+    scale: 0.99;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  &.week-row--current {
+    border-color: var(--border-strong);
+    font-weight: 700;
+  }
+
+  &.week-row--selected {
+    background: var(--accent-bg);
+    border-color: var(--accent-bg);
+    color: var(--accent-text);
+    font-weight: 700;
+
+    &:hover {
+      background: var(--accent-bg);
+      opacity: 0.92;
+    }
+
+    :is(.week-index, .week-status) {
+      color: var(--accent-text);
+      opacity: 0.88;
+    }
+  }
 }
 
 .week-primary {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  min-width: 0;
+  min-inline-size: 0;
 }
 
 .week-date {
@@ -171,21 +198,15 @@
   font-weight: 600;
   color: var(--text-muted);
   white-space: nowrap;
-  text-align: right;
-}
+  text-align: end;
 
-.week-status--solved {
-  color: var(--status-success);
-}
+  &.week-status--solved {
+    color: var(--status-success);
+  }
 
-.week-status--progress {
-  color: var(--text-primary);
-}
-
-.week-row--selected .week-index,
-.week-row--selected .week-status {
-  color: var(--accent-text);
-  opacity: 0.88;
+  &.week-status--progress {
+    color: var(--text-primary);
+  }
 }
 
 .legend {
@@ -195,7 +216,7 @@
   gap: 0.75rem;
   font-size: 0.75rem;
   color: var(--text-muted);
-  padding-top: 0.25rem;
+  padding-block-start: 0.25rem;
 }
 
 .legend-items {
@@ -205,8 +226,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .day,
-  .week-row {
+  :is(.day, .week-row) {
     transition: none;
   }
 }

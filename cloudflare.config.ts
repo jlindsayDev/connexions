@@ -29,12 +29,12 @@ export default defineConfig({
         enabled: true,
         headSamplingRate: 1,
         invocationLogs: true,
-        persist: true
+        persist: true,
       },
       traces: {
         enabled: true,
         headSamplingRate: 1,
-        persist: true
+        persist: true,
       },
     },
   },

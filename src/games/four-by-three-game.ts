@@ -81,7 +81,7 @@ export class FourByThreeGame extends GameElement {
   #hubWord = "";
   #allCategories: DecodedCategory[] = [];
   #startedAt: string | null = null;
-  #shareResetTimer: number | null = null;
+  #shareResetTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     super();
@@ -98,7 +98,7 @@ export class FourByThreeGame extends GameElement {
 
   override disconnectedCallback(): void {
     if (this.#shareResetTimer !== null) {
-      window.clearTimeout(this.#shareResetTimer);
+      clearTimeout(this.#shareResetTimer);
       this.#shareResetTimer = null;
     }
     super.disconnectedCallback();
@@ -272,7 +272,7 @@ export class FourByThreeGame extends GameElement {
   #submitGuess = async (): Promise<void> => {
     if (!this.#puzzle || this.selectedIds.length !== GROUP_SIZE) return;
 
-    const sortedIds = [...this.selectedIds].sort((a, b) => a - b);
+    const sortedIds = this.selectedIds.toSorted((a, b) => a - b);
     const guessKey = sortedIds.join(",");
 
     if (this.guesses.includes(guessKey)) {
@@ -285,7 +285,7 @@ export class FourByThreeGame extends GameElement {
     const unsolvedCategories = this.#allCategories.filter((c) => !solvedIds.has(c.id));
 
     const matchedCategory = unsolvedCategories.find((cat) => {
-      const target = [HUB_TILE_ID, cat.cardIds[0], cat.cardIds[1]].sort((a, b) => a - b);
+      const target = [HUB_TILE_ID, cat.cardIds[0], cat.cardIds[1]].toSorted((a, b) => a - b);
       return target.every((id, idx) => id === sortedIds[idx]);
     });
 
@@ -374,8 +374,8 @@ export class FourByThreeGame extends GameElement {
         .filter((id) => !Number.isNaN(id));
 
       const matched = this.#allCategories.find((cat) => {
-        const target = [HUB_TILE_ID, cat.cardIds[0], cat.cardIds[1]].sort((a, b) => a - b);
-        const sorted = [...ids].sort((a, b) => a - b);
+        const target = [HUB_TILE_ID, cat.cardIds[0], cat.cardIds[1]].toSorted((a, b) => a - b);
+        const sorted = ids.toSorted((a, b) => a - b);
         return target.length === sorted.length && target.every((id, idx) => id === sorted[idx]);
       });
 
@@ -410,9 +410,9 @@ export class FourByThreeGame extends GameElement {
       this.shareCopied = true;
       this.feedback = { text: "Results copied to clipboard.", tone: "success" };
       if (this.#shareResetTimer !== null) {
-        window.clearTimeout(this.#shareResetTimer);
+        clearTimeout(this.#shareResetTimer);
       }
-      this.#shareResetTimer = window.setTimeout(() => {
+      this.#shareResetTimer = setTimeout(() => {
         this.shareCopied = false;
         this.#shareResetTimer = null;
       }, 2000);
@@ -531,7 +531,7 @@ export class FourByThreeGame extends GameElement {
                         aria-label=${isKnownHub ? `${tile.word}, shared hub word` : tile.word}
                         @click=${() => this.#toggleTile(tile.id)}
                       >
-                        <span>${tile.word}</span>
+                        ${this.renderCardWord(tile.word)}
                         ${isKnownHub ? html`<span class="hub-caption">Shared hub</span>` : nothing}
                       </button>
                     `;

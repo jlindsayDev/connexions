@@ -1,5 +1,5 @@
 :host {
-  min-height: 100dvh;
+  min-block-size: 100dvh;
 }
 
 .app-layout {
@@ -7,21 +7,22 @@
   grid-template-columns: 340px minmax(0, 1fr);
   align-items: start;
   gap: 2rem;
-  max-width: 1120px;
-  min-height: 100dvh;
-  margin: 0 auto;
-  padding: 1.5rem 1.75rem;
+  max-inline-size: 1120px;
+  min-block-size: 100dvh;
+  margin-inline: auto;
+  padding-block: 1.5rem;
+  padding-inline: 1.75rem;
 }
 
 /* Hub / Sidebar pane */
 .hub-pane {
   position: sticky;
-  top: 1.5rem;
+  inset-block-start: 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 1.15rem;
-  padding-right: 1.5rem;
-  border-right: 1px solid var(--border-hairline);
+  padding-inline-end: 1.5rem;
+  border-inline-end: 1px solid var(--border-hairline);
 }
 
 .brand-bar {
@@ -29,8 +30,8 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 0.75rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--border-hairline);
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--border-hairline);
 }
 
 .brand {
@@ -57,8 +58,9 @@
 }
 
 .game-tab {
-  min-height: 40px;
-  padding: 0.45rem 0.65rem;
+  min-block-size: 40px;
+  padding-block: 0.45rem;
+  padding-inline: 0.65rem;
   border: 0;
   border-radius: calc(var(--radius-md) - 2px);
   background: transparent;
@@ -73,20 +75,20 @@
   transition:
     background-color 150ms ease,
     color 150ms ease;
-}
 
-.game-tab:hover {
-  color: var(--text-primary);
-}
+  &:hover {
+    color: var(--text-primary);
+  }
 
-.game-tab:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+  &:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
 
-.game-tab--active {
-  background: var(--bg-canvas);
-  color: var(--text-primary);
+  &.game-tab--active {
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+  }
 }
 
 .hub-footer {
@@ -95,8 +97,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.35rem 0.75rem;
-  padding-top: 0.85rem;
-  border-top: 1px solid var(--border-hairline);
+  padding-block-start: 0.85rem;
+  border-block-start: 1px solid var(--border-hairline);
   font-size: 0.8rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -107,9 +109,9 @@
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
-  width: 100%;
-  max-width: 600px;
-  margin: 0 auto;
+  inline-size: 100%;
+  max-inline-size: 600px;
+  margin-inline: auto;
 }
 
 .play-topbar {
@@ -117,8 +119,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--border-hairline);
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--border-hairline);
 }
 
 .play-back {
@@ -129,7 +131,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
-  min-width: 0;
+  min-inline-size: 0;
 }
 
 .play-game-title {
@@ -156,7 +158,7 @@
 }
 
 .stepper-date {
-  min-width: 6.25rem;
+  min-inline-size: 6.25rem;
   text-align: center;
   font-size: 0.84rem;
   font-weight: 700;
@@ -171,41 +173,44 @@
 }
 
 /* Mobile (< 900px): dedicated Hub screen vs. Full-Screen Play screen */
-@media (max-width: 899px) {
+@media (width < 900px) {
   .app-layout {
     display: block;
-    max-width: 560px;
+    max-inline-size: 560px;
     padding: 0;
+
+    &.app-layout--hub .play-pane {
+      display: none;
+    }
+
+    &.app-layout--play .hub-pane {
+      display: none;
+    }
   }
 
   .hub-pane {
     position: static;
-    border-right: 0;
-    padding: 1rem 1rem 1.5rem;
-    min-height: 100dvh;
+    border-inline-end: 0;
+    padding-block: 1rem 1.5rem;
+    padding-inline: 1rem;
+    min-block-size: 100dvh;
   }
 
   .play-pane {
-    max-width: none;
-    min-height: 100dvh;
-    padding: 0 1rem;
+    max-inline-size: none;
+    min-block-size: 100dvh;
+    padding-block: 0;
+    padding-inline: 1rem;
     gap: 0.75rem;
-  }
-
-  .app-layout--hub .play-pane {
-    display: none;
-  }
-
-  .app-layout--play .hub-pane {
-    display: none;
   }
 
   .play-topbar {
     position: sticky;
-    top: 0;
+    inset-block-start: 0;
     z-index: 10;
-    margin: 0 -1rem;
-    padding: 0.5rem 0.75rem;
+    margin-inline: -1rem;
+    padding-block: 0.5rem;
+    padding-inline: 0.75rem;
     background: var(--bg-canvas);
   }
 
@@ -218,7 +223,7 @@
   }
 
   .stepper-date {
-    min-width: 5.5rem;
+    min-inline-size: 5.5rem;
     font-size: 0.8rem;
   }
 

@@ -3,6 +3,7 @@
   font-size: 0.84rem;
   color: var(--text-muted);
   text-align: center;
+  text-wrap: balance;
 }
 
 .hub-word-em {
@@ -12,21 +13,21 @@
 }
 
 .category-notes {
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-  width: 100%;
+  margin-block-start: 0.5rem;
+  padding-block-start: 0.5rem;
+  border-block-start: 1px solid color-mix(in oklab, currentColor 22%, transparent);
+  inline-size: 100%;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
   font-size: 0.78rem;
   line-height: 1.4;
-  text-align: left;
+  text-align: start;
   opacity: 0.92;
-}
 
-.category-notes p {
-  margin: 0;
+  p {
+    margin: 0;
+  }
 }
 
 .cards-grid {
@@ -41,86 +42,92 @@
  */
 .cards-grid--hub-center {
   grid-template-columns: repeat(6, minmax(0, 1fr));
-}
 
-.cards-grid--hub-center .card-tile {
-  grid-column: span 2;
+  .card-tile {
+    grid-column: span 2;
+  }
 }
 
 /* 7 tiles remaining (1 solved): 2 on top, [1, HUB, 1] in middle, 2 on bottom */
-.cards-grid--count-7 .card-tile:nth-child(1) {
-  grid-column: 2 / span 2;
-  grid-row: 1;
-}
-.cards-grid--count-7 .card-tile:nth-child(2) {
-  grid-column: 4 / span 2;
-  grid-row: 1;
-}
-.cards-grid--count-7 .card-tile:nth-child(3) {
-  grid-column: 1 / span 2;
-  grid-row: 2;
-}
-.cards-grid--count-7 .card-tile:nth-child(4) {
-  grid-column: 3 / span 2;
-  grid-row: 2;
-}
-.cards-grid--count-7 .card-tile:nth-child(5) {
-  grid-column: 5 / span 2;
-  grid-row: 2;
-}
-.cards-grid--count-7 .card-tile:nth-child(6) {
-  grid-column: 2 / span 2;
-  grid-row: 3;
-}
-.cards-grid--count-7 .card-tile:nth-child(7) {
-  grid-column: 4 / span 2;
-  grid-row: 3;
+.cards-grid--count-7 {
+  .card-tile:nth-child(1) {
+    grid-column: 2 / span 2;
+    grid-row: 1;
+  }
+  .card-tile:nth-child(2) {
+    grid-column: 4 / span 2;
+    grid-row: 1;
+  }
+  .card-tile:nth-child(3) {
+    grid-column: 1 / span 2;
+    grid-row: 2;
+  }
+  .card-tile:nth-child(4) {
+    grid-column: 3 / span 2;
+    grid-row: 2;
+  }
+  .card-tile:nth-child(5) {
+    grid-column: 5 / span 2;
+    grid-row: 2;
+  }
+  .card-tile:nth-child(6) {
+    grid-column: 2 / span 2;
+    grid-row: 3;
+  }
+  .card-tile:nth-child(7) {
+    grid-column: 4 / span 2;
+    grid-row: 3;
+  }
 }
 
 /* 5 tiles remaining (2 solved): 2 on top, HUB alone in center, 2 on bottom */
-.cards-grid--count-5 .card-tile:nth-child(1) {
-  grid-column: 2 / span 2;
-  grid-row: 1;
-}
-.cards-grid--count-5 .card-tile:nth-child(2) {
-  grid-column: 4 / span 2;
-  grid-row: 1;
-}
-.cards-grid--count-5 .card-tile:nth-child(3) {
-  grid-column: 3 / span 2;
-  grid-row: 2;
-}
-.cards-grid--count-5 .card-tile:nth-child(4) {
-  grid-column: 2 / span 2;
-  grid-row: 3;
-}
-.cards-grid--count-5 .card-tile:nth-child(5) {
-  grid-column: 4 / span 2;
-  grid-row: 3;
+.cards-grid--count-5 {
+  .card-tile:nth-child(1) {
+    grid-column: 2 / span 2;
+    grid-row: 1;
+  }
+  .card-tile:nth-child(2) {
+    grid-column: 4 / span 2;
+    grid-row: 1;
+  }
+  .card-tile:nth-child(3) {
+    grid-column: 3 / span 2;
+    grid-row: 2;
+  }
+  .card-tile:nth-child(4) {
+    grid-column: 2 / span 2;
+    grid-row: 3;
+  }
+  .card-tile:nth-child(5) {
+    grid-column: 4 / span 2;
+    grid-row: 3;
+  }
 }
 
 /* 3 tiles remaining (3 solved): [1, HUB, 1] */
-.cards-grid--count-3 .card-tile:nth-child(1) {
-  grid-column: 1 / span 2;
-  grid-row: 1;
-}
-.cards-grid--count-3 .card-tile:nth-child(2) {
-  grid-column: 3 / span 2;
-  grid-row: 1;
-}
-.cards-grid--count-3 .card-tile:nth-child(3) {
-  grid-column: 5 / span 2;
-  grid-row: 1;
+.cards-grid--count-3 {
+  .card-tile:nth-child(1) {
+    grid-column: 1 / span 2;
+    grid-row: 1;
+  }
+  .card-tile:nth-child(2) {
+    grid-column: 3 / span 2;
+    grid-row: 1;
+  }
+  .card-tile:nth-child(3) {
+    grid-column: 5 / span 2;
+    grid-row: 1;
+  }
 }
 
 .card-tile--hub-known {
   border: 1.5px dashed var(--border-strong);
   background: var(--bg-canvas);
-}
 
-.card-tile--hub-known.card-tile--selected {
-  border: 1.5px solid var(--accent-bg);
-  background: var(--accent-bg);
+  &.card-tile--selected {
+    border: 1.5px solid var(--accent-bg);
+    background: var(--accent-bg);
+  }
 }
 
 .hub-caption {
