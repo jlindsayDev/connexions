@@ -1,6 +1,7 @@
 import {
   html,
   LitElement,
+  nothing,
   type PropertyDeclarations,
   type PropertyValues,
   type TemplateResult,
@@ -209,7 +210,7 @@ export class PuzzleCalendar extends LitElement {
 
     return html`
       <div class="weekly-list" role="list" aria-label="${monthName} ${this.year} weekly editions">
-        ${wednesdays.map((dateStr, index) => {
+        ${wednesdays.map((dateStr) => {
           const isSelected = this.selectedDate === dateStr;
           const isCurrent = dateStr === currentWednesday;
           const info = this.dayStatuses[dateStr];
@@ -225,12 +226,12 @@ export class PuzzleCalendar extends LitElement {
                 "week-row--selected": isSelected,
               })}
               aria-pressed=${isSelected ? "true" : "false"}
-              aria-label="Week ${index + 1}, ${formatWednesdayLabel(dateStr)}, ${statusText}"
+              aria-label="${formatWednesdayLabel(dateStr)}${isCurrent ? ", Latest" : ""}, ${statusText}"
               @click=${() => this.#selectDate(dateStr)}
             >
               <span class="week-primary">
                 <time class="week-date" datetime=${dateStr}>${formatWednesdayLabel(dateStr)}</time>
-                <span class="week-index">Week ${index + 1}${isCurrent ? " · Latest" : ""}</span>
+                ${isCurrent ? html`<span class="week-index">Latest</span>` : nothing}
               </span>
               <span
                 class=${classMap({
@@ -281,15 +282,6 @@ export class PuzzleCalendar extends LitElement {
         </div>
 
         ${this.mode === "weekly" ? this.#renderWeeklyList(monthName) : this.#renderDailyGrid(monthName)}
-
-        <div class="legend">
-          <span>${this.mode === "weekly" ? "Weekly drops · Wednesdays" : "Daily archive"}</span>
-          <div class="legend-items">
-            <span>✓ Solved</span>
-            <span aria-hidden="true">·</span>
-            <span>— In progress</span>
-          </div>
-        </div>
       </div>
     `;
   }

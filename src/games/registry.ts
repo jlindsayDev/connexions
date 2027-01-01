@@ -38,7 +38,7 @@ export const GAME_REGISTRY: readonly GameDefinition[] = [
     label: "Wordle in 1",
     cadence: "weekly",
     tagName: "wordle-in-one-game",
-    description: "Five weekly rounds — one guess from a starter clue.",
+    description: "One guess from a starter clue.",
   },
 ];
 
