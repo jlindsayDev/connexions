@@ -25,16 +25,56 @@ interface WorkerModule {
   default: {
     fetch: (
       request: Request,
-      env: { DB: MockD1Database; SYNC_TOKEN?: string },
+      env: { DB: MockD1Database; SYNC_TOKEN?: string; SESSION_SECRET?: string },
     ) => Promise<Response>;
   };
 }
 
 const TABLE_UNIQUE_KEYS: Record<string, readonly string[]> = {
-  bonus_puzzles: ["game", "print_date"],
-  connections_bot_summaries: ["print_date"],
-  connections_bot_branches: ["print_date", "guess_num", "solved_key"],
+  game_puzzles: ["game", "print_date"],
+  connections_bot_reports: ["print_date"],
+  users: ["id"],
+  user_passkeys: ["credential_id"],
+  user_sessions: ["token_hash"],
+  auth_challenges: ["challenge"],
+  user_plays: ["user_id", "game_id", "print_date"],
 };
+
+interface WhereClause {
+  column: string;
+  op: "=" | "<=";
+  value: unknown;
+}
+
+const parseWhereClauses = (whereSql: string, params: unknown[]): WhereClause[] => {
+  const parts = whereSql.split(/\s+AND\s+/i);
+  const clauses: WhereClause[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const match = parts[i].trim().match(/^(\w+)\s*(=|<=)\s*\?$/);
+    if (!match) {
+      throw new Error(`Unsupported WHERE clause: ${parts[i]}`);
+    }
+    clauses.push({
+      column: match[1],
+      op: match[2] as "=" | "<=",
+      value: params[i],
+    });
+  }
+  return clauses;
+};
+
+const matchesWhere = (row: Record<string, unknown>, clauses: readonly WhereClause[]): boolean =>
+  clauses.every((clause) => {
+    const cell = row[clause.column];
+    if (clause.op === "=") return cell === clause.value;
+    if (typeof cell === "string" && typeof clause.value === "string") {
+      return cell <= clause.value;
+    }
+    if (typeof cell === "number" && typeof clause.value === "number") {
+      return cell <= clause.value;
+    }
+    return false;
+  });
 
 /**
  * In-memory D1 shim used only when local workerd cannot run (e.g. gVisor sandboxes).
@@ -42,18 +82,13 @@ const TABLE_UNIQUE_KEYS: Record<string, readonly string[]> = {
  */
 function createInMemoryD1(): MockD1Database {
   const tables: Record<string, Record<string, unknown>[]> = {
-    puzzles: [],
-    categories: [],
-    cards: [],
-    bonus_puzzles: [],
-    connections_bot_summaries: [],
-    connections_bot_branches: [],
-  };
-  const nextId: Record<string, number> = {
-    puzzles: 1,
-    categories: 1,
-    cards: 1,
-    bonus_puzzles: 1,
+    game_puzzles: [],
+    connections_bot_reports: [],
+    users: [],
+    user_passkeys: [],
+    user_sessions: [],
+    auth_challenges: [],
+    user_plays: [],
   };
 
   const execute = async <T = Record<string, unknown>>(
@@ -66,41 +101,51 @@ function createInMemoryD1(): MockD1Database {
       return { results: [], success: true, meta: {} };
     }
 
-    if (/^SELECT \* FROM puzzles WHERE print_date = \?$/i.test(sql)) {
-      const [printDate] = params;
-      const results = tables.puzzles.filter((p) => p.print_date === printDate) as T[];
+    const selectMatch = sql.match(/^SELECT \* FROM (\w+)(?:\s+WHERE\s+(.+))?$/i);
+    if (selectMatch) {
+      const table = selectMatch[1];
+      const rows = tables[table];
+      if (!rows) throw new Error(`Unknown table: ${table}`);
+      if (!selectMatch[2]) {
+        return { results: [...rows] as T[], success: true, meta: {} };
+      }
+      const clauses = parseWhereClauses(selectMatch[2], params);
+      const results = rows.filter((row) => matchesWhere(row, clauses)) as T[];
       return { results, success: true, meta: {} };
     }
 
-    if (/^SELECT \* FROM bonus_puzzles WHERE game = \? AND print_date = \?$/i.test(sql)) {
-      const [game, printDate] = params;
-      const results = tables.bonus_puzzles.filter(
-        (row) => row.game === game && row.print_date === printDate,
-      ) as T[];
-      return { results, success: true, meta: {} };
+    const deleteMatch = sql.match(/^DELETE FROM (\w+)\s+WHERE\s+(.+)$/i);
+    if (deleteMatch) {
+      const table = deleteMatch[1];
+      const rows = tables[table];
+      if (!rows) throw new Error(`Unknown table: ${table}`);
+      const clauses = parseWhereClauses(deleteMatch[2], params);
+      tables[table] = rows.filter((row) => !matchesWhere(row, clauses));
+      return { results: [], success: true, meta: {} };
     }
 
-    if (/^SELECT \* FROM connections_bot_summaries WHERE print_date = \?$/i.test(sql)) {
-      const [printDate] = params;
-      const results = tables.connections_bot_summaries.filter(
-        (row) => row.print_date === printDate,
-      ) as T[];
-      return { results, success: true, meta: {} };
-    }
+    const updateMatch = sql.match(/^UPDATE (\w+)\s+SET\s+(.+?)\s+WHERE\s+(.+)$/i);
+    if (updateMatch) {
+      const table = updateMatch[1];
+      const rows = tables[table];
+      if (!rows) throw new Error(`Unknown table: ${table}`);
+      const setColumns = updateMatch[2].split(",").map((part) => {
+        const m = part.trim().match(/^(\w+)\s*=\s*\?$/);
+        if (!m) throw new Error(`Unsupported SET expression: ${part}`);
+        return m[1];
+      });
+      const setValues = params.slice(0, setColumns.length);
+      const whereParams = params.slice(setColumns.length);
+      const clauses = parseWhereClauses(updateMatch[3], whereParams);
 
-    if (
-      /^SELECT \* FROM connections_bot_branches WHERE print_date = \? AND guess_num = \? AND solved_key = \?$/i.test(
-        sql,
-      )
-    ) {
-      const [printDate, guessNum, solvedKey] = params;
-      const results = tables.connections_bot_branches.filter(
-        (row) =>
-          row.print_date === printDate &&
-          Number(row.guess_num) === Number(guessNum) &&
-          row.solved_key === solvedKey,
-      ) as T[];
-      return { results, success: true, meta: {} };
+      for (const row of rows) {
+        if (matchesWhere(row, clauses)) {
+          for (let i = 0; i < setColumns.length; i++) {
+            row[setColumns[i]] = setValues[i];
+          }
+        }
+      }
+      return { results: [], success: true, meta: {} };
     }
 
     const upsertMatch = sql.match(/^INSERT OR REPLACE INTO (\w+)\s*\(([^)]+)\)\s*VALUES\s*/i);
@@ -126,10 +171,6 @@ function createInMemoryD1(): MockD1Database {
               )
             : -1;
 
-        if (table in nextId) {
-          row.id = existingIdx >= 0 ? tables[table][existingIdx].id : nextId[table]++;
-        }
-
         if (existingIdx >= 0) {
           tables[table][existingIdx] = row;
         } else {
@@ -139,48 +180,6 @@ function createInMemoryD1(): MockD1Database {
       }
 
       return { results: upserted as T[], success: true, meta: {} };
-    }
-
-    if (/^SELECT \* FROM categories WHERE puzzle_id = \?$/i.test(sql)) {
-      const [puzzleId] = params;
-      const results = tables.categories.filter((c) => c.puzzle_id === puzzleId) as T[];
-      return { results, success: true, meta: {} };
-    }
-
-    const cardsInMatch = sql.match(/^SELECT \* FROM cards WHERE category_id IN \(([^)]*)\)$/i);
-    if (cardsInMatch) {
-      const ids = params.length
-        ? params.map((v) => Number(v))
-        : cardsInMatch[1]
-            .split(",")
-            .map((s) => Number.parseInt(s.trim(), 10))
-            .filter((n) => !Number.isNaN(n));
-      const results = tables.cards.filter((c) => ids.includes(Number(c.category_id))) as T[];
-      return { results, success: true, meta: {} };
-    }
-
-    const insertMatch = sql.match(/^INSERT INTO (\w+)\s*\(([^)]+)\)\s*VALUES\s*/i);
-    if (insertMatch) {
-      const table = insertMatch[1];
-      const columns = insertMatch[2].split(",").map((c) => c.trim());
-      if (!tables[table]) {
-        throw new Error(`Unknown table: ${table}`);
-      }
-
-      const inserted: Record<string, unknown>[] = [];
-      for (let i = 0; i < params.length; i += columns.length) {
-        const row: Record<string, unknown> = { id: nextId[table]++ };
-        for (let j = 0; j < columns.length; j++) {
-          row[columns[j]] = params[i + j];
-        }
-        if (table === "categories" && !("hint_card_id" in row)) {
-          row.hint_card_id = null;
-        }
-        tables[table].push(row);
-        inserted.push(row);
-      }
-
-      return { results: inserted as T[], success: true, meta: {} };
     }
 
     throw new Error(`Unsupported D1 mock query: ${sql}`);
@@ -212,6 +211,8 @@ const isWorkerRoute = (pathname: string): boolean =>
   pathname.startsWith("/bonus/") ||
   pathname.startsWith("/four-by-three/") ||
   pathname.startsWith("/stats/") ||
+  pathname.startsWith("/auth/") ||
+  pathname.startsWith("/user/") ||
   pathname === "/sync" ||
   pathname === "/fetch_all";
 
@@ -264,11 +265,18 @@ export function localWorkerDevPlugin(): Plugin {
           const response = await workerMod.default.fetch(request, {
             DB: db,
             SYNC_TOKEN: process.env.SYNC_TOKEN,
+            SESSION_SECRET: process.env.SESSION_SECRET,
           });
           res.statusCode = response.status;
+          const setCookies = response.headers.getSetCookie?.() ?? [];
           response.headers.forEach((value, key) => {
-            res.setHeader(key, value);
+            if (key.toLowerCase() !== "set-cookie") {
+              res.setHeader(key, value);
+            }
           });
+          if (setCookies.length > 0) {
+            res.setHeader("Set-Cookie", setCookies);
+          }
           const buffer = Buffer.from(await response.arrayBuffer());
           res.end(buffer);
         } catch (err) {

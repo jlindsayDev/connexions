@@ -2,6 +2,7 @@ import { html, nothing, type PropertyDeclarations, type TemplateResult } from "l
 import { classMap } from "lit/directives/class-map.js";
 import { fetchWordleInOnePuzzle } from "../lib/client.ts";
 import * as db from "../lib/db.ts";
+import { deleteRemotePlay, pushPlayAfterMove, syncPlayOnLoad } from "../lib/sync.ts";
 import { fromBase64 } from "../lib/utils.ts";
 import {
   type GameId,
@@ -50,10 +51,11 @@ export class WordleInOneGame extends WordleBaseGame {
     this.#startedAt = null;
 
     const loaded = await this.#loader.run(async () => {
-      const [puzzle, play] = await Promise.all([
+      const [puzzle, localPlay] = await Promise.all([
         fetchWordleInOnePuzzle(date),
         db.getPlay<WordleInOnePlayState>(this.gameId, date),
       ]);
+      const play = await syncPlayOnLoad(this.gameId, date, localPlay);
       return { puzzle, play };
     });
 
@@ -152,6 +154,7 @@ export class WordleInOneGame extends WordleBaseGame {
 
     await db.savePlay(record);
     this.emitProgress(status, { score, maxScore, won });
+    void pushPlayAfterMove(record);
   }
 
   #selectRound(index: number): void {
@@ -172,6 +175,7 @@ export class WordleInOneGame extends WordleBaseGame {
   #confirmReset = async (): Promise<void> => {
     if (!this.#puzzle) return;
     await db.deletePlay(this.gameId, this.date);
+    void deleteRemotePlay(this.gameId, this.date);
 
     this.rounds = this.#puzzle.rounds.map((r) => ({
       start: r.start.toUpperCase(),

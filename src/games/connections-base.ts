@@ -1,7 +1,9 @@
 import { html, nothing, type PropertyDeclarations, type TemplateResult } from "lit";
 import { classMap } from "lit/directives/class-map.js";
 import { copyToClipboard } from "../lib/client.ts";
+import { resolveConnectionsPlayState, resolvePositionGuess } from "../lib/connections-state.ts";
 import * as db from "../lib/db.ts";
+import { deleteRemotePlay, pushPlayAfterMove, syncPlayOnLoad } from "../lib/sync.ts";
 import { fromBase64, TIER_EMOJIS } from "../lib/utils.ts";
 import { sharedStyles } from "../styles/index.ts";
 import {
@@ -48,8 +50,9 @@ const DIFFICULTY_MODES: readonly {
 ];
 
 /**
- * Shared Lit base class for Connections variants (4x4 daily and 3x3 weekly).
- * Each variant exposes its own custom element tag name and grid/group sizing.
+ * Shared Lit base class for Daily Connections (4x4) and Weekly Connections (3x3).
+ * Both variants share identical styles, components, difficulty modes, hints,
+ * share formatting, and ID-free position/difficulty play state persistence.
  */
 export abstract class ConnectionsBaseGame extends GameElement {
   abstract readonly shareTitle: string;
@@ -62,7 +65,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
   static override properties: PropertyDeclarations = {
     cards: { state: true },
     guessedCategories: { state: true },
-    selectedIds: { state: true },
+    selectedPositions: { state: true },
     guesses: { state: true },
     mistakes: { state: true },
     difficulty: { state: true },
@@ -73,7 +76,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
 
   declare cards: Card[];
   declare guessedCategories: Category[];
-  declare selectedIds: number[];
+  declare selectedPositions: number[];
   declare guesses: string[];
   declare mistakes: number;
   declare difficulty: ConnectionsDifficulty;
@@ -83,6 +86,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
 
   #loader = new AsyncLoaderController<LoadedConnectionsData>(this);
   #puzzle: PuzzleData | null = null;
+  #positionToDifficulty = new Map<number, number>();
   #startedAt: string | null = null;
   #shareResetTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -90,7 +94,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
     super();
     this.cards = [];
     this.guessedCategories = [];
-    this.selectedIds = [];
+    this.selectedPositions = [];
     this.guesses = [];
     this.mistakes = 0;
     this.difficulty = "normal";
@@ -125,7 +129,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
 
   protected override async loadDate(date: string): Promise<void> {
     this.onDateChanged();
-    this.selectedIds = [];
+    this.selectedPositions = [];
     this.difficulty = "normal";
     this.feedback = null;
     this.confirmingReset = false;
@@ -133,34 +137,43 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.#startedAt = null;
 
     const loaded = await this.#loader.run(async () => {
-      const [puzzle, play] = await Promise.all([
+      const [puzzle, localPlay] = await Promise.all([
         this.fetchPuzzleForDate(date),
         db.getPlay<ConnectionsPlayState>(this.gameId, date),
       ]);
+      const play = await syncPlayOnLoad(this.gameId, date, localPlay);
       return { puzzle, play };
     });
 
     if (!loaded) return;
 
     this.#puzzle = loaded.puzzle;
+    this.#positionToDifficulty = new Map<number, number>();
+    for (const category of loaded.puzzle.categories) {
+      for (const card of category.cards) {
+        this.#positionToDifficulty.set(card.position, category.difficulty);
+      }
+    }
+
     const saved = loaded.play;
     this.#startedAt = saved?.started_at ?? null;
-    this.guesses = saved?.state.guesses ?? [];
     this.mistakes = saved?.state.mistakes ?? 0;
     this.difficulty = saved?.state.difficulty ?? "normal";
 
-    const solvedIdSet = new Set(saved?.state.solvedCategoryIds ?? []);
-    const solvedCategories: Category[] = [];
-    for (const cid of saved?.state.solvedCategoryIds ?? []) {
-      const cat = loaded.puzzle.categories.find((c) => c.id === cid);
-      if (cat) solvedCategories.push(cat);
-    }
+    const resolved = resolveConnectionsPlayState(loaded.puzzle, saved?.state);
+    this.guesses = resolved.guesses;
+    this.guessedCategories = resolved.solvedCategories;
 
-    this.guessedCategories = solvedCategories;
+    const solvedDifficultySet = new Set(resolved.solvedDifficulties);
     this.cards = loaded.puzzle.categories
-      .filter((category) => !solvedIdSet.has(category.id))
+      .filter((category) => !solvedDifficultySet.has(category.difficulty))
       .flatMap((category) => category.cards)
       .toSorted((a, b) => a.position - b.position);
+
+    // Rewrite any healed pre-v4 play record into the clean ID-free format once.
+    if (saved && resolved.healed) {
+      void this.#persistPlay();
+    }
   }
 
   async #persistPlay(): Promise<void> {
@@ -192,7 +205,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
       completed_at: completed ? nowIso : null,
       state: {
         guesses: [...this.guesses],
-        solvedCategoryIds: this.guessedCategories.map((c) => c.id),
+        solvedDifficulties: this.guessedCategories.map((c) => c.difficulty),
         mistakes: this.mistakes,
         difficulty: this.difficulty,
       },
@@ -200,6 +213,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
 
     await db.savePlay(record);
     this.emitProgress(status, { score, maxScore, won: completed });
+    void pushPlayAfterMove(record);
   }
 
   #setDifficulty(mode: ConnectionsDifficulty): void {
@@ -209,63 +223,51 @@ export abstract class ConnectionsBaseGame extends GameElement {
     this.feedback = selected ? { text: selected.hint, tone: "info" } : null;
   }
 
-  #getHintedCardIds(): Set<number> {
+  #getHintedPositions(): Set<number> {
     const hinted = new Set<number>();
-    if (this.difficulty !== "easy" || this.guesses.length === 0) return hinted;
+    if (!this.#puzzle || this.difficulty !== "easy" || this.guesses.length === 0) return hinted;
     for (const guessStr of this.guesses) {
-      for (const idStr of guessStr.split(",")) {
-        const id = Number.parseInt(idStr, 10);
-        if (Number.isFinite(id)) hinted.add(id);
+      for (const { card } of resolvePositionGuess(this.#puzzle, guessStr)) {
+        hinted.add(card.position);
       }
     }
     return hinted;
   }
 
-  #toggleCard(cardId: number): void {
+  #toggleCard(position: number): void {
     this.confirmingReset = false;
-    if (this.selectedIds.includes(cardId)) {
-      this.selectedIds = this.selectedIds.filter((id) => id !== cardId);
+    if (this.selectedPositions.includes(position)) {
+      this.selectedPositions = this.selectedPositions.filter((pos) => pos !== position);
       return;
     }
-    if (this.selectedIds.length >= this.groupSize) return;
-    this.selectedIds = [...this.selectedIds, cardId];
+    if (this.selectedPositions.length >= this.groupSize) return;
+    this.selectedPositions = [...this.selectedPositions, position];
   }
 
-  /* Shuffle and Deselect handlers paused while evaluating mobile controls:
-  #shuffleCards = (): void => {
-    this.cards = shuffleArray(this.cards);
-  };
-
-  #deselectAll = (): void => {
-    this.selectedIds = [];
-  };
-  */
-
   #submitGuess = async (): Promise<void> => {
-    if (!this.#puzzle || this.selectedIds.length !== this.groupSize) return;
+    if (!this.#puzzle || this.selectedPositions.length !== this.groupSize) return;
 
-    const guessStr = this.selectedIds.map(String).toSorted().join(",");
-
+    const guessStr = this.selectedPositions.toSorted((a, b) => a - b).join(",");
     if (this.guesses.includes(guessStr)) {
       this.feedback = { text: "Already guessed that combination.", tone: "info" };
       return;
     }
 
-    const selectedCards = this.selectedIds
-      .map((id) => this.cards.find((card) => card.id === id))
-      .filter((card): card is Card => card !== undefined);
+    const selectedEntries = resolvePositionGuess(this.#puzzle, guessStr);
+    if (selectedEntries.length !== this.groupSize) return;
 
-    const grouped = Map.groupBy(selectedCards, (card) => card.categoryId);
+    const grouped = Map.groupBy(selectedEntries, (entry) => entry.category.difficulty);
     this.guesses = [...this.guesses, guessStr];
 
     if (grouped.size === 1) {
-      const categoryId = grouped.keys().next().value;
-      const solvedCategory = this.#puzzle.categories.find((c) => c.id === categoryId);
-      if (!solvedCategory || categoryId === undefined) return;
+      const solvedDifficulty = grouped.keys().next().value;
+      const solvedCategory = this.#puzzle.categories.find((c) => c.difficulty === solvedDifficulty);
+      if (!solvedCategory || solvedDifficulty === undefined) return;
 
+      const solvedPositions = new Set(solvedCategory.cards.map((c) => c.position));
       this.guessedCategories = [...this.guessedCategories, solvedCategory];
-      this.cards = this.cards.filter((card) => card.categoryId !== solvedCategory.id);
-      this.selectedIds = [];
+      this.cards = this.cards.filter((card) => !solvedPositions.has(card.position));
+      this.selectedPositions = [];
 
       const isComplete = this.guessedCategories.length === this.#puzzle.categories.length;
       this.feedback = {
@@ -304,9 +306,10 @@ export abstract class ConnectionsBaseGame extends GameElement {
   #confirmReset = async (): Promise<void> => {
     if (!this.#puzzle) return;
     await db.deletePlay(this.gameId, this.date);
+    void deleteRemotePlay(this.gameId, this.date);
 
     this.guessedCategories = [];
-    this.selectedIds = [];
+    this.selectedPositions = [];
     this.guesses = [];
     this.mistakes = 0;
     this.difficulty = "normal";
@@ -331,20 +334,10 @@ export abstract class ConnectionsBaseGame extends GameElement {
   #buildShareText(): string {
     if (!this.#puzzle) return "";
 
-    const cardTierById = new Map<number, number>();
-    for (const category of this.#puzzle.categories) {
-      for (const card of category.cards) {
-        cardTierById.set(card.id, category.difficulty);
-      }
-    }
-
+    const puzzle = this.#puzzle;
     const emojiRows = this.guesses.map((guessStr) =>
-      guessStr
-        .split(",")
-        .map((idStr) => {
-          const tier = cardTierById.get(Number.parseInt(idStr, 10)) ?? 0;
-          return TIER_EMOJIS[tier] ?? "⬜";
-        })
+      resolvePositionGuess(puzzle, guessStr)
+        .map(({ category }) => TIER_EMOJIS[category.difficulty] ?? "⬜")
         .join(""),
     );
 
@@ -406,10 +399,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
     metaParts.push(`${guessCount} ${guessCount === 1 ? "guess" : "guesses"}`);
     const rightMeta = metaParts.join(" · ");
 
-    const hintedCardIds = this.#getHintedCardIds();
-    const categoryTierById = new Map<number, number>(
-      this.#puzzle.categories.map((category) => [category.id, category.difficulty]),
-    );
+    const hintedPositions = this.#getHintedPositions();
     const victoryMeta = `Completed in ${guessCount} ${guessCount === 1 ? "guess" : "guesses"} · ${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"}${this.difficulty !== "normal" ? ` · ${difficultyLabel}` : ""}`;
 
     return html`
@@ -474,9 +464,9 @@ export abstract class ConnectionsBaseGame extends GameElement {
             ? html`
                 <div class="cards-grid" role="group" aria-label="Puzzle words">
                   ${this.cards.map((card) => {
-                    const selected = this.selectedIds.includes(card.id);
-                    const hintedTier = hintedCardIds.has(card.id)
-                      ? categoryTierById.get(card.categoryId)
+                    const selected = this.selectedPositions.includes(card.position);
+                    const hintedTier = hintedPositions.has(card.position)
+                      ? this.#positionToDifficulty.get(card.position)
                       : undefined;
                     const hintLabel =
                       hintedTier !== undefined
@@ -495,7 +485,7 @@ export abstract class ConnectionsBaseGame extends GameElement {
                         })}
                         aria-pressed=${selected ? "true" : "false"}
                         title=${hintLabel ?? nothing}
-                        @click=${() => this.#toggleCard(card.id)}
+                        @click=${() => this.#toggleCard(card.position)}
                       >
                         ${this.renderCardWord(fromBase64(card.content))}
                       </button>
@@ -504,23 +494,10 @@ export abstract class ConnectionsBaseGame extends GameElement {
                 </div>
 
                 <div class="controls controls--thumb">
-                  <!-- Shuffle and Deselect commented out while evaluating thumb-zone controls
-                  <button type="button" class="action-btn" @click=\${this.#shuffleCards}>
-                    Shuffle
-                  </button>
-                  <button
-                    type="button"
-                    class="action-btn"
-                    ?disabled=\${this.selectedIds.length === 0}
-                    @click=\${this.#deselectAll}
-                  >
-                    Deselect
-                  </button>
-                  -->
                   <button
                     type="button"
                     class="action-btn action-btn--primary"
-                    ?disabled=${this.selectedIds.length !== this.groupSize}
+                    ?disabled=${this.selectedPositions.length !== this.groupSize}
                     @click=${this.#submitGuess}
                   >
                     Guess

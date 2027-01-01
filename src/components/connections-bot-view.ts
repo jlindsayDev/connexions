@@ -7,13 +7,14 @@ import {
 } from "lit";
 import { AsyncLoaderController } from "../games/base.ts";
 import { fetchConnectionsBotBranch, fetchConnectionsBotStats } from "../lib/client.ts";
+import { resolvePositionGuess } from "../lib/connections-state.ts";
 import { fromBase64 } from "../lib/utils.ts";
 import botCss from "../styles/connections-bot.css?inline";
 import { cssSheet, sharedStyles } from "../styles/index.ts";
 import type {
   Card,
   Category,
-  ConnectionsBotBranch,
+  ConnectionsBotCompactBranch,
   ConnectionsBotSummary,
   Puzzle as PuzzleData,
 } from "../types.ts";
@@ -45,15 +46,9 @@ interface TurnAnalysis {
   } | null;
 }
 
-interface AggregatedMove {
-  code: string;
-  players: number;
-  wins: number;
-}
-
 interface LoadedBotReport {
   stats: ConnectionsBotSummary;
-  branches: Map<string, ConnectionsBotBranch>;
+  branches: Map<string, ConnectionsBotCompactBranch>;
 }
 
 const TIER_META = [
@@ -96,25 +91,16 @@ const computeDifficultyRating = (winRate: number): { score: string; label: strin
   return { score: rounded.toFixed(1), label };
 };
 
-const aggregateBranchMoves = (
-  branch: ConnectionsBotBranch,
-): { totalPlayers: number; byCode: Map<string, AggregatedMove>; ranked: AggregatedMove[] } => {
-  let totalPlayers = 0;
-  const byCode = new Map<string, AggregatedMove>();
-
-  for (const [, nextGuess, nPlayers, success] of branch.rows) {
-    totalPlayers += nPlayers;
-    const existing = byCode.get(nextGuess);
-    if (existing) {
-      existing.players += nPlayers;
-      existing.wins += success;
-    } else {
-      byCode.set(nextGuess, { code: nextGuess, players: nPlayers, wins: success });
+const findBranchMove = (
+  branch: ConnectionsBotCompactBranch,
+  code: string,
+): { players: number; wins: number } | null => {
+  for (const [moveCode, players, wins] of branch.m) {
+    if (moveCode === code) {
+      return { players, wins };
     }
   }
-
-  const ranked = [...byCode.values()].toSorted((a, b) => b.players - a.players);
-  return { totalPlayers, byCode, ranked };
+  return null;
 };
 
 export class ConnectionsBotView extends LitElement {
@@ -122,7 +108,7 @@ export class ConnectionsBotView extends LitElement {
     date: { type: String },
     puzzle: { attribute: false },
     guesses: { attribute: false },
-    solvedCategoryIds: { attribute: false },
+    solvedDifficulties: { attribute: false },
     mistakes: { type: Number },
     revealSpoilers: { state: true },
   };
@@ -130,7 +116,7 @@ export class ConnectionsBotView extends LitElement {
   declare date: string;
   declare puzzle: PuzzleData | null;
   declare guesses: string[];
-  declare solvedCategoryIds: number[];
+  declare solvedDifficulties: number[];
   declare mistakes: number;
   declare revealSpoilers: boolean;
 
@@ -144,7 +130,7 @@ export class ConnectionsBotView extends LitElement {
     this.date = "";
     this.puzzle = null;
     this.guesses = [];
-    this.solvedCategoryIds = [];
+    this.solvedDifficulties = [];
     this.mistakes = 0;
     this.revealSpoilers = false;
   }
@@ -168,21 +154,16 @@ export class ConnectionsBotView extends LitElement {
 
   #buildCardMaps(): {
     byPosition: Map<number, DecodedCard>;
-    byId: Map<number, DecodedCard>;
-    byCategoryId: Map<number, Category>;
     categoryCodeToCat: Map<string, Category>;
   } {
     const byPosition = new Map<number, DecodedCard>();
-    const byId = new Map<number, DecodedCard>();
-    const byCategoryId = new Map<number, Category>();
     const categoryCodeToCat = new Map<string, Category>();
 
     if (!this.puzzle) {
-      return { byPosition, byId, byCategoryId, categoryCodeToCat };
+      return { byPosition, categoryCodeToCat };
     }
 
     for (const category of this.puzzle.categories) {
-      byCategoryId.set(category.id, category);
       const letters: string[] = [];
       for (const card of category.cards) {
         const letter = String.fromCharCode(65 + card.position);
@@ -193,13 +174,12 @@ export class ConnectionsBotView extends LitElement {
           letter,
         };
         byPosition.set(card.position, decoded);
-        byId.set(card.id, decoded);
         letters.push(letter);
       }
       categoryCodeToCat.set(letters.toSorted().join(""), category);
     }
 
-    return { byPosition, byId, byCategoryId, categoryCodeToCat };
+    return { byPosition, categoryCodeToCat };
   }
 
   #computeNeededBranchStates(): Array<{ guessNum: number; solvedKey: string }> {
@@ -218,7 +198,6 @@ export class ConnectionsBotView extends LitElement {
 
     if (!this.puzzle || this.guesses.length === 0) return states;
 
-    const { byId } = this.#buildCardMaps();
     const solvedDifficulties: number[] = [];
     let mistakesSoFar = 0;
 
@@ -228,18 +207,11 @@ export class ConnectionsBotView extends LitElement {
         addState(turnIdx, solvedKey);
       }
 
-      const ids = this.guesses[turnIdx]
-        .split(",")
-        .map((v) => Number.parseInt(v, 10))
-        .filter((v) => !Number.isNaN(v));
-      const decoded = ids
-        .map((id) => byId.get(id))
-        .filter((item): item is DecodedCard => item !== undefined);
-
-      if (decoded.length === 4) {
-        const uniqueCats = new Set(decoded.map((item) => item.category.id));
-        if (uniqueCats.size === 1) {
-          const diff = decoded[0].category.difficulty;
+      const resolved = resolvePositionGuess(this.puzzle, this.guesses[turnIdx]);
+      if (resolved.length === 4) {
+        const uniqueDiffs = new Set(resolved.map((entry) => entry.category.difficulty));
+        if (uniqueDiffs.size === 1) {
+          const diff = resolved[0].category.difficulty;
           if (!solvedDifficulties.includes(diff)) {
             solvedDifficulties.push(diff);
           }
@@ -258,19 +230,28 @@ export class ConnectionsBotView extends LitElement {
 
     await this.#loader.run(async () => {
       const stats = await fetchConnectionsBotStats(date);
-      const branches = new Map<string, ConnectionsBotBranch>();
-
-      const results = await Promise.allSettled(
-        neededStates.map((state) =>
-          fetchConnectionsBotBranch(date, state.guessNum, state.solvedKey),
-        ),
+      const branches = new Map<string, ConnectionsBotCompactBranch>(
+        Object.entries(stats.branches ?? {}),
       );
 
-      for (let i = 0; i < results.length; i++) {
-        const res = results[i];
-        if (res.status === "fulfilled") {
-          const state = neededStates[i];
-          branches.set(branchMapKey(state.guessNum, state.solvedKey), res.value);
+      // Only request individual states when the cached report is a summary-only snapshot.
+      const missingStates = neededStates.filter(
+        (state) => !branches.has(branchMapKey(state.guessNum, state.solvedKey)),
+      );
+
+      if (missingStates.length > 0) {
+        const results = await Promise.allSettled(
+          missingStates.map((state) =>
+            fetchConnectionsBotBranch(date, state.guessNum, state.solvedKey),
+          ),
+        );
+
+        for (let i = 0; i < results.length; i++) {
+          const res = results[i];
+          if (res.status === "fulfilled") {
+            const state = missingStates[i];
+            branches.set(branchMapKey(state.guessNum, state.solvedKey), res.value.branch);
+          }
         }
       }
 
@@ -298,10 +279,10 @@ export class ConnectionsBotView extends LitElement {
 
   #buildMetadataLookup(stats: ConnectionsBotSummary): Map<string, string[]> {
     const lookup = new Map<string, string[]>();
-    const guesses = stats.metadata?.guesses;
-    if (!guesses) return lookup;
+    const labelsByKey = stats.redHerringLabels;
+    if (!labelsByKey) return lookup;
 
-    for (const [key, labels] of Object.entries(guesses)) {
+    for (const [key, labels] of Object.entries(labelsByKey)) {
       if (!Array.isArray(labels) || labels.length === 0) continue;
       const normalized = key
         .split(",")
@@ -335,23 +316,20 @@ export class ConnectionsBotView extends LitElement {
   }
 
   #analyzeTurns(
-    branches: Map<string, ConnectionsBotBranch>,
+    branches: Map<string, ConnectionsBotCompactBranch>,
     metadataLookup: Map<string, string[]>,
   ): TurnAnalysis[] {
     if (!this.puzzle || this.guesses.length === 0) return [];
 
-    const { byPosition, byId, categoryCodeToCat } = this.#buildCardMaps();
+    const { byPosition, categoryCodeToCat } = this.#buildCardMaps();
     const solvedDifficulties: number[] = [];
     let mistakesSoFar = 0;
     const turns: TurnAnalysis[] = [];
 
     for (let turnIdx = 0; turnIdx < this.guesses.length; turnIdx++) {
-      const ids = this.guesses[turnIdx]
-        .split(",")
-        .map((v) => Number.parseInt(v, 10))
-        .filter((v) => !Number.isNaN(v));
-      const cards = ids
-        .map((id) => byId.get(id))
+      const resolvedEntries = resolvePositionGuess(this.puzzle, this.guesses[turnIdx]);
+      const cards = resolvedEntries
+        .map(({ card }) => byPosition.get(card.position))
         .filter((item): item is DecodedCard => item !== undefined)
         .toSorted((a, b) => a.card.position - b.card.position);
 
@@ -369,27 +347,27 @@ export class ConnectionsBotView extends LitElement {
 
       if (solvedKey !== null) {
         const branch = branches.get(branchMapKey(turnIdx, solvedKey));
-        if (branch) {
-          const agg = aggregateBranchMoves(branch);
-          const match = agg.byCode.get(code);
-          if (match && agg.totalPlayers > 0) {
-            sameGuessPct = match.players / agg.totalPlayers;
+        if (branch && branch.t > 0) {
+          const match = findBranchMove(branch, code);
+          if (match) {
+            sameGuessPct = match.players / branch.t;
             winRateFromMove = match.players > 0 ? match.wins / match.players : null;
           }
-          const top = agg.ranked[0];
-          if (top && agg.totalPlayers > 0) {
+          const top = branch.m[0];
+          if (top) {
+            const [topCode, topPlayers, topWins] = top;
             topMove = {
-              code: top.code,
-              cards: this.#decodeCode(top.code, byPosition),
-              pct: top.players / agg.totalPlayers,
-              winRate: top.players > 0 ? top.wins / top.players : 0,
-              solvedCategory: categoryCodeToCat.get(top.code) ?? null,
+              code: topCode,
+              cards: this.#decodeCode(topCode, byPosition),
+              pct: topPlayers / branch.t,
+              winRate: topPlayers > 0 ? topWins / topPlayers : 0,
+              solvedCategory: categoryCodeToCat.get(topCode) ?? null,
             };
           }
         }
       }
 
-      const grouped = Map.groupBy(cards, (c) => c.category.id);
+      const grouped = Map.groupBy(cards, (c) => c.category.difficulty);
       let outcome: TurnAnalysis["outcome"] = "miss";
       let solvedCategory: Category | null = null;
 
@@ -433,7 +411,7 @@ export class ConnectionsBotView extends LitElement {
     return html`
       <span class="square-group" aria-hidden="true">
         ${cards.map((item) => {
-          const visible = allowSpoilers || solvedSet.has(item.category.id);
+          const visible = allowSpoilers || solvedSet.has(item.category.difficulty);
           return html`
             <span
               class="mini-square ${visible ? `tier-${item.category.difficulty}` : "tier-hidden"}"
@@ -446,7 +424,7 @@ export class ConnectionsBotView extends LitElement {
 
   override render(): TemplateResult {
     const totalCategories = this.puzzle?.categories.length ?? 4;
-    const isCompleted = totalCategories > 0 && this.solvedCategoryIds.length >= totalCategories;
+    const isCompleted = totalCategories > 0 && this.solvedDifficulties.length >= totalCategories;
     const allowSpoilers = isCompleted || this.revealSpoilers;
 
     if (this.#loader.status === "loading" || this.#loader.status === "idle") {
@@ -494,7 +472,7 @@ export class ConnectionsBotView extends LitElement {
     }
 
     const { stats, branches } = this.#loader.data;
-    const solvedSet = new Set(this.solvedCategoryIds);
+    const solvedSet = new Set(this.solvedDifficulties);
     const { byPosition, categoryCodeToCat } = this.#buildCardMaps();
     const metadataLookup = this.#buildMetadataLookup(stats);
     const completeTotal =
@@ -542,13 +520,12 @@ export class ConnectionsBotView extends LitElement {
         playerMetricSub = "Finished past 4-mistake limit";
       }
     } else if (this.guesses.length > 0) {
-      playerMetricValue = `${this.solvedCategoryIds.length}/${totalCategories} solved`;
+      playerMetricValue = `${this.solvedDifficulties.length}/${totalCategories} solved`;
       playerMetricSub = `${this.mistakes} ${this.mistakes === 1 ? "mistake" : "mistakes"} so far`;
     }
 
     // Opening branch stats (turn 0)
     const openingBranch = branches.get(branchMapKey(0, "")) ?? null;
-    const openingAgg = openingBranch ? aggregateBranchMoves(openingBranch) : null;
 
     // Category solve rates
     const orderedCategories = [...(this.puzzle?.categories ?? [])].toSorted(
@@ -567,10 +544,10 @@ export class ConnectionsBotView extends LitElement {
       const solveRate = completeTotal > 0 ? solvedCount / completeTotal : 0;
       const tier = TIER_META[cat.difficulty] ?? TIER_META[0];
       const percentile = stats.categoryPercentiles[tier.key];
-      const openingMove = openingAgg?.byCode.get(letterCode);
+      const openingMove = openingBranch ? findBranchMove(openingBranch, letterCode) : null;
       const foundFirstRate =
-        openingAgg && openingAgg.totalPlayers > 0 && openingMove
-          ? openingMove.players / openingAgg.totalPlayers
+        openingBranch && openingBranch.t > 0 && openingMove
+          ? openingMove.players / openingBranch.t
           : null;
       return {
         category: cat,
@@ -578,12 +555,12 @@ export class ConnectionsBotView extends LitElement {
         solveRate,
         percentile,
         foundFirstRate,
-        isUnlocked: allowSpoilers || solvedSet.has(cat.id),
+        isUnlocked: allowSpoilers || solvedSet.has(cat.difficulty),
       };
     });
 
     // Top 5 common mistakes (red herrings)
-    const commonMistakes = Object.entries(stats.mistakenGuesses)
+    const commonMistakes = Object.entries(stats.topMistakes)
       .toSorted((a, b) => b[1] - a[1])
       .slice(0, 5)
       .map(([posKey, count]) => {
@@ -602,16 +579,16 @@ export class ConnectionsBotView extends LitElement {
 
     // Turn-by-turn analysis for played games, or opening moves for unplayed games
     const turns = this.#analyzeTurns(branches, metadataLookup);
-    const openingMoves = openingAgg
-      ? openingAgg.ranked.slice(0, 5).map((move) => {
-          const cards = this.#decodeCode(move.code, byPosition);
-          const solvedCat = categoryCodeToCat.get(move.code) ?? null;
+    const openingMoves = openingBranch
+      ? openingBranch.m.slice(0, 5).map(([moveCode, players, wins]) => {
+          const cards = this.#decodeCode(moveCode, byPosition);
+          const solvedCat = categoryCodeToCat.get(moveCode) ?? null;
           return {
-            code: move.code,
+            code: moveCode,
             cards,
             solvedCat,
-            pct: openingAgg.totalPlayers > 0 ? move.players / openingAgg.totalPlayers : 0,
-            winRate: move.players > 0 ? move.wins / move.players : 0,
+            pct: openingBranch.t > 0 ? players / openingBranch.t : 0,
+            winRate: players > 0 ? wins / players : 0,
             label: solvedCat ? null : this.#lookupRedHerringLabel(cards, metadataLookup),
           };
         })
@@ -851,7 +828,7 @@ export class ConnectionsBotView extends LitElement {
                     ${turns.map((turn) => {
                       const showOutcomeTier =
                         turn.solvedCategory &&
-                        (allowSpoilers || solvedSet.has(turn.solvedCategory.id));
+                        (allowSpoilers || solvedSet.has(turn.solvedCategory.difficulty));
                       return html`
                         <div class="turn-row">
                           <div class="row-top">
@@ -904,7 +881,7 @@ export class ConnectionsBotView extends LitElement {
                             turn.topMove.code !== turn.code &&
                             (allowSpoilers ||
                               (turn.topMove.solvedCategory !== null &&
-                                solvedSet.has(turn.topMove.solvedCategory.id)))
+                                solvedSet.has(turn.topMove.solvedCategory.difficulty)))
                               ? html`
                                   <div class="row-detail">
                                     Most common move here (${formatPercent(turn.topMove.pct)}):

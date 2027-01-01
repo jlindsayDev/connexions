@@ -109,6 +109,12 @@ export abstract class GameElement extends LitElement {
 
   protected abstract loadDate(date: string): Promise<void>;
 
+  reload(): void {
+    if (this.date) {
+      void this.loadDate(this.date);
+    }
+  }
+
   protected override updated(changedProperties: PropertyValues<this>): void {
     if (changedProperties.has("date") && this.date) {
       void this.loadDate(this.date);

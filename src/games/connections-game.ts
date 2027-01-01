@@ -51,7 +51,7 @@ export class ConnectionsGame extends ConnectionsBaseGame {
         .date=${this.date}
         .puzzle=${this.currentPuzzle}
         .guesses=${this.guesses}
-        .solvedCategoryIds=${this.guessedCategories.map((c) => c.id)}
+        .solvedDifficulties=${this.guessedCategories.map((c) => c.difficulty)}
         .mistakes=${this.mistakes}
         @bot-close=${this.#closeBot}
       ></connections-bot-view>

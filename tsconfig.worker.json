@@ -19,7 +19,10 @@
     "src/types.ts",
     "src/worker/index.ts",
     "src/lib/api.ts",
+    "src/lib/auth.ts",
     "src/lib/connections-bot.ts",
+    "src/lib/play-merge.ts",
+    "src/lib/upstream-sync.ts",
     "src/lib/utils.ts"
   ]
 }

@@ -1,5 +1,5 @@
 import type {
-  ConnectionsBotBranch,
+  ConnectionsBotCompactBranchResponse,
   ConnectionsBotSummary,
   FourByThreePuzzle,
   Puzzle,
@@ -109,7 +109,7 @@ export const fetchConnectionsBotBranch = async (
   date: string,
   guessNum: number,
   solvedKey: string,
-): Promise<ConnectionsBotBranch> => {
+): Promise<ConnectionsBotCompactBranchResponse> => {
   const params = new URLSearchParams({
     guess: String(guessNum),
     solved: solvedKey,
@@ -125,7 +125,7 @@ export const fetchConnectionsBotBranch = async (
       ),
     );
   }
-  return (await response.json()) as ConnectionsBotBranch;
+  return (await response.json()) as ConnectionsBotCompactBranchResponse;
 };
 
 export const copyToClipboard = async (text: string): Promise<boolean> => {

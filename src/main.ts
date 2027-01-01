@@ -1,4 +1,5 @@
 import "./styles/tokens.css";
+import "./components/account-dialog.ts";
 import "./components/calendar.ts";
 import "./components/connections-bot-view.ts";
 import "./games/connections-game.ts";

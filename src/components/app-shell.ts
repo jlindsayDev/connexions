@@ -2,6 +2,7 @@ import { html, LitElement, nothing, type PropertyDeclarations, type TemplateResu
 import { classMap } from "lit/directives/class-map.js";
 import { DEFAULT_GAME_ID, GAME_REGISTRY, getGameDefinition } from "../games/registry.ts";
 import { fetchGameStats, fetchMonthPlayStatuses } from "../lib/db.ts";
+import { getSyncSnapshot, initSession, subscribeSync, type SyncSnapshot } from "../lib/sync.ts";
 import { getLatestWednesday, getTodayString, shiftIsoDate } from "../lib/utils.ts";
 import appShellCss from "../styles/app-shell.css?inline";
 import { cssSheet, sharedStyles } from "../styles/index.ts";
@@ -14,6 +15,7 @@ import type {
   GameProgressDetail,
   GameStatsSummary,
 } from "../types.ts";
+import type { AccountDialog } from "./account-dialog.ts";
 import type { MonthChangeDetail } from "./calendar.ts";
 
 type MobileView = "hub" | "play";
@@ -65,6 +67,7 @@ export class ConnexionsApp extends LitElement {
     mobileView: { state: true },
     dayStatuses: { state: true },
     gameStats: { state: true },
+    syncState: { state: true },
   };
 
   declare activeGameId: GameId;
@@ -72,11 +75,13 @@ export class ConnexionsApp extends LitElement {
   declare mobileView: MobileView;
   declare dayStatuses: DayStatusMap;
   declare gameStats: GameStatsSummary;
+  declare syncState: SyncSnapshot;
 
   #viewedYear: number;
   #viewedMonth: number;
   #selectedByCadence: Record<GameCadence, string>;
   #listeners: AbortController | null = null;
+  #unsubscribeSync: (() => void) | null = null;
 
   constructor() {
     super();
@@ -98,6 +103,7 @@ export class ConnexionsApp extends LitElement {
     this.mobileView = route ? "play" : "hub";
     this.dayStatuses = {};
     this.gameStats = EMPTY_STATS;
+    this.syncState = getSyncSnapshot();
   }
 
   override connectedCallback(): void {
@@ -106,14 +112,43 @@ export class ConnexionsApp extends LitElement {
     window.addEventListener("popstate", this.#handlePopState, {
       signal: this.#listeners.signal,
     });
+    this.#unsubscribeSync = subscribeSync((next, changeKind) => {
+      this.syncState = next;
+      if (changeKind !== "none") {
+        void this.#refreshGameData(this.activeGameId, this.#viewedYear, this.#viewedMonth);
+        if (changeKind === "bulk") {
+          this.#reloadActiveGame();
+        }
+      }
+    });
+    void initSession();
     void this.#refreshGameData(this.activeGameId, this.#viewedYear, this.#viewedMonth);
   }
 
   override disconnectedCallback(): void {
     this.#listeners?.abort();
     this.#listeners = null;
+    this.#unsubscribeSync?.();
+    this.#unsubscribeSync = null;
     super.disconnectedCallback();
   }
+
+  #reloadActiveGame(): void {
+    const active = this.renderRoot.querySelector<HTMLElement & { reload?: () => void }>(
+      ".game-stage > *",
+    );
+    active?.reload?.();
+  }
+
+  #openAccountDialog = (): void => {
+    const dialog = this.renderRoot.querySelector<AccountDialog>("account-dialog");
+    dialog?.open();
+  };
+
+  #handlePlaysImported = (): void => {
+    void this.#refreshGameData(this.activeGameId, this.#viewedYear, this.#viewedMonth);
+    this.#reloadActiveGame();
+  };
 
   #handlePopState = (): void => {
     const route = parseRouteHash();
@@ -310,9 +345,53 @@ export class ConnexionsApp extends LitElement {
         <aside class="hub-pane" aria-label="Game archive and selection">
           <header class="brand-bar">
             <h1 class="brand">Connexions</h1>
-            <span class="brand-meta">
-              ${activeGame.cadence === "weekly" ? "Weekly" : "Daily"}
-            </span>
+            <button
+              type="button"
+              class=${classMap({
+                "account-trigger": true,
+                "account-trigger--active": this.syncState.authenticated,
+              })}
+              aria-label=${
+                this.syncState.authenticated
+                  ? `Account & Sync (${this.syncState.user?.handle ?? "Signed in"})`
+                  : "Account & Sync"
+              }
+              title=${
+                this.syncState.authenticated
+                  ? `Account & Sync (${this.syncState.user?.handle ?? "Signed in"})`
+                  : "Account & Sync"
+              }
+              @click=${this.#openAccountDialog}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="8" r="4"></circle>
+                <path d="M5 20a7 7 0 0 1 14 0"></path>
+              </svg>
+              ${
+                this.syncState.authenticated
+                  ? html`
+                      <span
+                        class=${classMap({
+                          "account-dot": true,
+                          "account-dot--expired":
+                            this.syncState.user?.externalSync.status === "expired",
+                        })}
+                        aria-hidden="true"
+                      ></span>
+                    `
+                  : nothing
+              }
+            </button>
           </header>
 
           ${
@@ -402,6 +481,7 @@ export class ConnexionsApp extends LitElement {
           </section>
         </main>
       </div>
+      <account-dialog @plays-imported=${this.#handlePlaysImported}></account-dialog>
     `;
   }
 }

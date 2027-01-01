@@ -2,6 +2,7 @@ import { html, nothing, type PropertyDeclarations, type TemplateResult } from "l
 import { classMap } from "lit/directives/class-map.js";
 import { copyToClipboard, fetchFourByThreePuzzle } from "../lib/client.ts";
 import * as db from "../lib/db.ts";
+import { deleteRemotePlay, pushPlayAfterMove, syncPlayOnLoad } from "../lib/sync.ts";
 import {
   fromBase64,
   getFourByThreePuzzleNumber,
@@ -11,8 +12,8 @@ import {
 import fourByThreeCss from "../styles/four-by-three.css?inline";
 import { cssSheet, sharedStyles } from "../styles/index.ts";
 import {
-  type ConnectionsPlayState,
   type FourByThreeDefinition,
+  type FourByThreePlayState,
   type FourByThreePuzzle,
   type GameId,
   type PlayRecord,
@@ -43,7 +44,7 @@ interface DecodedCategory {
 
 interface LoadedFourByThreeData {
   puzzle: FourByThreePuzzle;
-  play: PlayRecord<ConnectionsPlayState> | undefined;
+  play: PlayRecord<FourByThreePlayState> | undefined;
 }
 
 const HUB_TILE_ID = 0;
@@ -112,10 +113,11 @@ export class FourByThreeGame extends GameElement {
     this.shareCopied = false;
 
     const data = await this.#loader.run(async () => {
-      const [puzzle, play] = await Promise.all([
+      const [puzzle, localPlay] = await Promise.all([
         fetchFourByThreePuzzle(date),
-        db.getPlay<ConnectionsPlayState>(this.gameId, date),
+        db.getPlay<FourByThreePlayState>(this.gameId, date),
       ]);
+      const play = await syncPlayOnLoad(this.gameId, date, localPlay);
       return { puzzle, play };
     });
 
@@ -165,7 +167,7 @@ export class FourByThreeGame extends GameElement {
     return { hubWord, categories, allTiles: seededShuffle(allTiles, puzzle.printDate) };
   }
 
-  #hydrate(puzzle: FourByThreePuzzle, play: PlayRecord<ConnectionsPlayState> | undefined): void {
+  #hydrate(puzzle: FourByThreePuzzle, play: PlayRecord<FourByThreePlayState> | undefined): void {
     const decoded = this.#decodePuzzle(puzzle);
     this.#puzzle = puzzle;
     this.#hubWord = decoded.hubWord;
@@ -244,7 +246,7 @@ export class FourByThreeGame extends GameElement {
         : PuzzleStatus.NotAttempted;
     const now = new Date().toISOString();
 
-    const record: PlayRecord<ConnectionsPlayState> = {
+    const record: PlayRecord<FourByThreePlayState> = {
       game_id: this.gameId,
       print_date: this.date,
       status,
@@ -267,6 +269,7 @@ export class FourByThreeGame extends GameElement {
       maxScore: record.max_score,
       won: record.won,
     });
+    void pushPlayAfterMove(record);
   }
 
   #submitGuess = async (): Promise<void> => {
@@ -345,6 +348,7 @@ export class FourByThreeGame extends GameElement {
   #confirmReset = async (): Promise<void> => {
     if (!this.#puzzle) return;
     await db.deletePlay(this.gameId, this.date);
+    void deleteRemotePlay(this.gameId, this.date);
     this.emitProgress(PuzzleStatus.NotAttempted, {
       score: 0,
       maxScore: this.#allCategories.length,

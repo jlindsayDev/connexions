@@ -1,11 +1,12 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { fromBase64 } from "../lib/utils.ts";
 import type {
-  ConnectionsBotBranch,
-  ConnectionsBotBranchRow,
+  ConnectionsBotBranchMove,
+  ConnectionsBotCompactBranch,
+  ConnectionsBotReportPayload,
   ConnectionsBotSummary,
-  D1ConnectionsBotBranchRow,
-  D1ConnectionsBotSummaryRow,
+  D1ConnectionsBotReportRow,
+  RawConnectionsBotCategoryPercentiles,
   RawConnectionsBotMetadata,
   RawConnectionsBotSummary,
 } from "../types.ts";
@@ -17,10 +18,18 @@ const CONNECTIONS_BOT_HEADERS = {
   "User-Agent": "curl/8.7.1",
 };
 
+export const BRANCH_MIN_SHARE = 0.0025;
+export const BRANCH_MIN_MOVES = 5;
+export const BRANCH_MAX_MOVES = 25;
+export const TOP_MISTAKES_LIMIT = 5;
+
 export interface BranchStateKey {
   guessNum: number;
   solvedKey: string;
 }
+
+export const branchStateKey = (guessNum: number, solvedKey: string): string =>
+  `${guessNum}:${solvedKey}`;
 
 const SOLVED_SUBSETS: readonly string[] = [
   "",
@@ -54,9 +63,15 @@ export const CONNECTIONS_BOT_BRANCH_STATES: readonly BranchStateKey[] = SOLVED_S
   },
 );
 
-export const parseBranchTsv = (tsv: string): ConnectionsBotBranchRow[] => {
+/**
+ * Parses a Connections Bot branchFrequency TSV, discards `priorGuesses` path history,
+ * sums players/wins per `nextGuess` code, preserves exact total players (`t`),
+ * and prunes ultra-rare tail moves below BRANCH_MIN_SHARE (keeping 5..25 moves).
+ */
+export const compactBranchTsv = (tsv: string): ConnectionsBotCompactBranch => {
   const lines = tsv.split(/\r?\n/);
-  const rows: ConnectionsBotBranchRow[] = [];
+  const byCode = new Map<string, { players: number; wins: number }>();
+  let totalPlayers = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
@@ -65,15 +80,72 @@ export const parseBranchTsv = (tsv: string): ConnectionsBotBranchRow[] => {
 
     const parts = line.split("\t");
     if (parts.length < 4) continue;
+    const code = parts[1];
+    if (!code) continue;
     const nPlayers = Number.parseInt(parts[2], 10);
     const success = Number.parseInt(parts[3], 10);
     if (Number.isNaN(nPlayers) || Number.isNaN(success)) continue;
 
-    rows.push([parts[0], parts[1], nPlayers, success]);
+    totalPlayers += nPlayers;
+    const existing = byCode.get(code);
+    if (existing) {
+      existing.players += nPlayers;
+      existing.wins += success;
+    } else {
+      byCode.set(code, { players: nPlayers, wins: success });
+    }
   }
 
-  return rows;
+  const ranked = [...byCode.entries()].toSorted(
+    (a, b) => b[1].players - a[1].players || a[0].localeCompare(b[0]),
+  );
+
+  const moves: ConnectionsBotBranchMove[] = [];
+  for (let i = 0; i < ranked.length && moves.length < BRANCH_MAX_MOVES; i++) {
+    const [code, { players, wins }] = ranked[i];
+    if (i < BRANCH_MIN_MOVES || (totalPlayers > 0 && players / totalPlayers >= BRANCH_MIN_SHARE)) {
+      moves.push([code, players, wins]);
+    }
+  }
+
+  return { t: totalPlayers, m: moves };
 };
+
+export const pruneTopMistakes = (
+  mistakenGuesses: Record<string, number> | undefined,
+  limit = TOP_MISTAKES_LIMIT,
+): Record<string, number> => {
+  if (!mistakenGuesses) return {};
+  const sorted = Object.entries(mistakenGuesses)
+    .filter(([, count]) => typeof count === "number" && Number.isFinite(count) && count > 0)
+    .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit);
+  return Object.fromEntries(sorted);
+};
+
+export const extractRedHerringLabels = (
+  metadata: RawConnectionsBotMetadata | null,
+): Record<string, string[]> => {
+  const guesses = metadata?.guesses;
+  if (!guesses || typeof guesses !== "object") return {};
+  const result: Record<string, string[]> = {};
+  for (const [key, labels] of Object.entries(guesses)) {
+    if (Array.isArray(labels) && labels.length > 0) {
+      result[key] = labels.map(String);
+    }
+  }
+  return result;
+};
+
+const normalizePercentiles = (
+  raw: Record<string, number | null | undefined> | undefined,
+): RawConnectionsBotCategoryPercentiles => ({
+  yellow: raw?.yellow ?? undefined,
+  green: raw?.green ?? undefined,
+  blue: raw?.blue ?? undefined,
+  purple: raw?.purple ?? undefined,
+  win: raw?.win ?? undefined,
+});
 
 export const fetchConnectionsBotSummaryFromSource = async (
   dateStr: string,
@@ -111,241 +183,177 @@ export const fetchConnectionsBotBranchFromSource = async (
   dateStr: string,
   guessNum: number,
   solvedKey: string,
-): Promise<ConnectionsBotBranch | null> => {
+): Promise<ConnectionsBotCompactBranch | null> => {
   const url = `${CONNECTIONS_BOT_BASE}/branchFrequency/v2/${dateStr}/guesses-${guessNum}-${solvedKey}.tsv`;
   const response = await fetch(url, { headers: CONNECTIONS_BOT_HEADERS });
   if (!response.ok) return null;
 
   const text = await response.text();
-  const rows = parseBranchTsv(text);
-  return {
-    printDate: dateStr,
-    guessNum,
-    solvedKey,
-    rowCount: rows.length,
-    rows,
-    updatedAt: new Date().toISOString(),
-  };
+  const compact = compactBranchTsv(text);
+  return compact.t > 0 || compact.m.length > 0 ? compact : null;
 };
 
 export const fetchAllConnectionsBotBranchesFromSource = async (
   dateStr: string,
   concurrency = 10,
-): Promise<ConnectionsBotBranch[]> => {
-  const branches: ConnectionsBotBranch[] = [];
+): Promise<Record<string, ConnectionsBotCompactBranch>> => {
+  const branches: Record<string, ConnectionsBotCompactBranch> = {};
   for (let i = 0; i < CONNECTIONS_BOT_BRANCH_STATES.length; i += concurrency) {
     const batch = CONNECTIONS_BOT_BRANCH_STATES.slice(i, i + concurrency);
     const results = await Promise.all(
-      batch.map(({ guessNum, solvedKey }) =>
-        fetchConnectionsBotBranchFromSource(dateStr, guessNum, solvedKey).catch(() => null),
-      ),
+      batch.map(async ({ guessNum, solvedKey }) => {
+        const branch = await fetchConnectionsBotBranchFromSource(
+          dateStr,
+          guessNum,
+          solvedKey,
+        ).catch(() => null);
+        return { key: branchStateKey(guessNum, solvedKey), branch };
+      }),
     );
-    for (const branch of results) {
-      if (branch) branches.push(branch);
+    for (const { key, branch } of results) {
+      if (branch) {
+        branches[key] = branch;
+      }
     }
   }
   return branches;
 };
 
-export const buildSummaryD1Row = (
+export const buildCompactReportRow = (
   dateStr: string,
   summary: RawConnectionsBotSummary,
   metadata: RawConnectionsBotMetadata | null,
-  branchesCount: number,
+  branches: Record<string, ConnectionsBotCompactBranch>,
   updatedAt = new Date().toISOString(),
-): D1ConnectionsBotSummaryRow => {
+): D1ConnectionsBotReportRow => {
   const successCount = Number(summary.success ?? 0);
   const failureCount = Number(summary.failure ?? 0);
   const completeCount = Number(summary.complete ?? successCount + failureCount);
   const incompleteCount = Number(summary.incomplete ?? 0);
   const totalPlayers = Number(summary.totalPlayers ?? completeCount + incompleteCount);
   const winRate = completeCount > 0 ? successCount / completeCount : 0;
-  const percentiles = summary.categoryPercentiles ?? {};
+  const averageMistakes = Number(summary.averageMistakes ?? 0);
+
+  const payload: ConnectionsBotReportPayload = {
+    totalPlayers,
+    completeCount,
+    incompleteCount,
+    successCount,
+    failureCount,
+    winRate,
+    averageMistakes,
+    averageCategories: Number(summary.averageCategories ?? 0),
+    illogicalGuesses: Number(summary.illogicalGuesses ?? 0),
+    categoryPercentiles: normalizePercentiles(
+      summary.categoryPercentiles as Record<string, number | null | undefined> | undefined,
+    ),
+    mistakes: summary.mistakes ?? {},
+    categories: summary.categories ?? {},
+    categoriesFound: summary.categoriesFound ?? {},
+    topMistakes: pruneTopMistakes(summary.mistakenGuesses),
+    redHerringLabels: extractRedHerringLabels(metadata),
+    branches,
+  };
 
   return {
     print_date: dateStr,
-    total_players: totalPlayers,
-    complete_count: completeCount,
-    incomplete_count: incompleteCount,
-    success_count: successCount,
-    failure_count: failureCount,
     win_rate: winRate,
-    average_mistakes: Number(summary.averageMistakes ?? 0),
-    average_categories: Number(summary.averageCategories ?? 0),
-    illogical_guesses: Number(summary.illogicalGuesses ?? 0),
-    yellow_percentile: percentiles.yellow ?? null,
-    green_percentile: percentiles.green ?? null,
-    blue_percentile: percentiles.blue ?? null,
-    purple_percentile: percentiles.purple ?? null,
-    win_percentile: percentiles.win ?? null,
-    mistakes_json: JSON.stringify(summary.mistakes ?? {}),
-    categories_json: JSON.stringify(summary.categories ?? {}),
-    categories_found_json: JSON.stringify(summary.categoriesFound ?? {}),
-    mistaken_guesses_json: JSON.stringify(summary.mistakenGuesses ?? {}),
-    metadata_json: metadata ? JSON.stringify(metadata) : null,
-    raw_summary_json: JSON.stringify(summary),
-    branches_count: branchesCount,
+    average_mistakes: averageMistakes,
+    branches_count: Object.keys(branches).length,
+    report_json: JSON.stringify(payload),
     updated_at: updatedAt,
   };
 };
 
-export const formatConnectionsBotSummary = (
-  row: D1ConnectionsBotSummaryRow,
-): ConnectionsBotSummary => ({
-  printDate: row.print_date,
-  totalPlayers: row.total_players,
-  completeCount: row.complete_count,
-  incompleteCount: row.incomplete_count,
-  successCount: row.success_count,
-  failureCount: row.failure_count,
-  winRate: row.win_rate,
-  averageMistakes: row.average_mistakes,
-  averageCategories: row.average_categories,
-  illogicalGuesses: row.illogical_guesses,
-  categoryPercentiles: {
-    yellow: row.yellow_percentile ?? undefined,
-    green: row.green_percentile ?? undefined,
-    blue: row.blue_percentile ?? undefined,
-    purple: row.purple_percentile ?? undefined,
-    win: row.win_percentile ?? undefined,
-  },
-  mistakes: JSON.parse(row.mistakes_json) as Record<string, number>,
-  categories: JSON.parse(row.categories_json) as Record<string, number>,
-  categoriesFound: JSON.parse(row.categories_found_json) as Record<string, number>,
-  mistakenGuesses: JSON.parse(row.mistaken_guesses_json) as Record<string, number>,
-  metadata: row.metadata_json ? (JSON.parse(row.metadata_json) as RawConnectionsBotMetadata) : null,
-  branchesCount: row.branches_count,
-  updatedAt: row.updated_at,
-});
+export const formatConnectionsBotReport = (
+  row: D1ConnectionsBotReportRow,
+): ConnectionsBotSummary => {
+  const parsed = JSON.parse(row.report_json) as Partial<ConnectionsBotReportPayload>;
+  return {
+    printDate: row.print_date,
+    totalPlayers: Number(parsed.totalPlayers ?? 0),
+    completeCount: Number(parsed.completeCount ?? 0),
+    incompleteCount: Number(parsed.incompleteCount ?? 0),
+    successCount: Number(parsed.successCount ?? 0),
+    failureCount: Number(parsed.failureCount ?? 0),
+    winRate: Number(parsed.winRate ?? row.win_rate ?? 0),
+    averageMistakes: Number(parsed.averageMistakes ?? row.average_mistakes ?? 0),
+    averageCategories: Number(parsed.averageCategories ?? 0),
+    illogicalGuesses: Number(parsed.illogicalGuesses ?? 0),
+    categoryPercentiles: normalizePercentiles(
+      parsed.categoryPercentiles as Record<string, number | null | undefined> | undefined,
+    ),
+    mistakes: parsed.mistakes ?? {},
+    categories: parsed.categories ?? {},
+    categoriesFound: parsed.categoriesFound ?? {},
+    topMistakes: parsed.topMistakes ?? {},
+    redHerringLabels: parsed.redHerringLabels ?? {},
+    branches: parsed.branches ?? {},
+    branchesCount: row.branches_count,
+    updatedAt: row.updated_at,
+  };
+};
 
-export const formatConnectionsBotBranch = (
-  row: D1ConnectionsBotBranchRow,
-): ConnectionsBotBranch => ({
-  printDate: row.print_date,
-  guessNum: row.guess_num,
-  solvedKey: row.solved_key,
-  rowCount: row.row_count,
-  rows: JSON.parse(row.rows_json) as ConnectionsBotBranchRow[],
-  updatedAt: row.updated_at,
-});
-
-export const saveConnectionsBotSummary = async (
+export const saveConnectionsBotReport = async (
   db: D1Database,
-  row: D1ConnectionsBotSummaryRow,
+  row: D1ConnectionsBotReportRow,
 ): Promise<void> => {
   await db
     .prepare(
-      `INSERT OR REPLACE INTO connections_bot_summaries (
+      `INSERT OR REPLACE INTO connections_bot_reports (
         print_date,
-        total_players,
-        complete_count,
-        incomplete_count,
-        success_count,
-        failure_count,
         win_rate,
         average_mistakes,
-        average_categories,
-        illogical_guesses,
-        yellow_percentile,
-        green_percentile,
-        blue_percentile,
-        purple_percentile,
-        win_percentile,
-        mistakes_json,
-        categories_json,
-        categories_found_json,
-        mistaken_guesses_json,
-        metadata_json,
-        raw_summary_json,
         branches_count,
+        report_json,
         updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       row.print_date,
-      row.total_players,
-      row.complete_count,
-      row.incomplete_count,
-      row.success_count,
-      row.failure_count,
       row.win_rate,
       row.average_mistakes,
-      row.average_categories,
-      row.illogical_guesses,
-      row.yellow_percentile,
-      row.green_percentile,
-      row.blue_percentile,
-      row.purple_percentile,
-      row.win_percentile,
-      row.mistakes_json,
-      row.categories_json,
-      row.categories_found_json,
-      row.mistaken_guesses_json,
-      row.metadata_json,
-      row.raw_summary_json,
       row.branches_count,
+      row.report_json,
       row.updated_at,
     )
     .run();
 };
 
-export const saveConnectionsBotBranches = async (
-  db: D1Database,
-  branches: ConnectionsBotBranch[],
-): Promise<void> => {
-  if (branches.length === 0) return;
-
-  const stmtSql = `INSERT OR REPLACE INTO connections_bot_branches (
-    print_date,
-    guess_num,
-    solved_key,
-    row_count,
-    rows_json,
-    updated_at
-  ) VALUES (?, ?, ?, ?, ?, ?)`;
-
-  // Batch in chunks of 15 to keep D1 batch payload sizes well within limits.
-  for (let i = 0; i < branches.length; i += 15) {
-    const chunk = branches.slice(i, i + 15);
-    await db.batch(
-      chunk.map((branch) =>
-        db
-          .prepare(stmtSql)
-          .bind(
-            branch.printDate,
-            branch.guessNum,
-            branch.solvedKey,
-            branch.rowCount,
-            JSON.stringify(branch.rows),
-            branch.updatedAt,
-          ),
-      ),
-    );
-  }
-};
-
-export const getConnectionsBotSummaryRow = async (
+export const getConnectionsBotReportRow = async (
   db: D1Database,
   dateStr: string,
-): Promise<D1ConnectionsBotSummaryRow | null> => {
+): Promise<D1ConnectionsBotReportRow | null> => {
   const res = await db
-    .prepare("SELECT * FROM connections_bot_summaries WHERE print_date = ?")
+    .prepare("SELECT * FROM connections_bot_reports WHERE print_date = ?")
     .bind(dateStr)
-    .run<D1ConnectionsBotSummaryRow>();
+    .run<D1ConnectionsBotReportRow>();
   return res.results[0] ?? null;
 };
 
-export const getConnectionsBotBranchRow = async (
+export const mergeConnectionsBotBranch = async (
   db: D1Database,
-  dateStr: string,
+  row: D1ConnectionsBotReportRow,
   guessNum: number,
   solvedKey: string,
-): Promise<D1ConnectionsBotBranchRow | null> => {
-  const res = await db
-    .prepare(
-      "SELECT * FROM connections_bot_branches WHERE print_date = ? AND guess_num = ? AND solved_key = ?",
-    )
-    .bind(dateStr, guessNum, solvedKey)
-    .run<D1ConnectionsBotBranchRow>();
-  return res.results[0] ?? null;
+  branch: ConnectionsBotCompactBranch,
+  updatedAt = new Date().toISOString(),
+): Promise<D1ConnectionsBotReportRow> => {
+  const parsed = JSON.parse(row.report_json) as ConnectionsBotReportPayload;
+  const nextBranches: Record<string, ConnectionsBotCompactBranch> = {
+    ...parsed.branches,
+    [branchStateKey(guessNum, solvedKey)]: branch,
+  };
+  const nextPayload: ConnectionsBotReportPayload = {
+    ...parsed,
+    branches: nextBranches,
+  };
+  const nextRow: D1ConnectionsBotReportRow = {
+    ...row,
+    branches_count: Object.keys(nextBranches).length,
+    report_json: JSON.stringify(nextPayload),
+    updated_at: updatedAt,
+  };
+  await saveConnectionsBotReport(db, nextRow);
+  return nextRow;
 };

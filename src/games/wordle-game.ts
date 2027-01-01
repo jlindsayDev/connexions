@@ -2,6 +2,7 @@ import { html, nothing, type PropertyDeclarations, type TemplateResult } from "l
 import { classMap } from "lit/directives/class-map.js";
 import { fetchWordlePuzzle } from "../lib/client.ts";
 import * as db from "../lib/db.ts";
+import { deleteRemotePlay, pushPlayAfterMove, syncPlayOnLoad } from "../lib/sync.ts";
 import { fromBase64 } from "../lib/utils.ts";
 import {
   computeRemainingSolutionCounts,
@@ -97,10 +98,11 @@ export class WordleGame extends WordleBaseGame {
     this.#startedAt = null;
 
     const loaded = await this.#loader.run(async () => {
-      const [puzzle, play] = await Promise.all([
+      const [puzzle, localPlay] = await Promise.all([
         fetchWordlePuzzle(date),
         db.getPlay<WordlePlayState>(this.gameId, date),
       ]);
+      const play = await syncPlayOnLoad(this.gameId, date, localPlay);
       return { puzzle, play };
     });
 
@@ -217,6 +219,7 @@ export class WordleGame extends WordleBaseGame {
 
     await db.savePlay(record);
     this.emitProgress(status, { score, maxScore: MAX_GUESSES, won: this.won });
+    void pushPlayAfterMove(record);
   }
 
   #buildShareText(): string {
@@ -249,6 +252,7 @@ export class WordleGame extends WordleBaseGame {
   #confirmReset = async (): Promise<void> => {
     if (!this.#puzzle) return;
     await db.deletePlay(this.gameId, this.date);
+    void deleteRemotePlay(this.gameId, this.date);
 
     this.guesses = [];
     this.won = false;

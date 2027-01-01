@@ -49,10 +49,22 @@ export interface GameProgressDetail {
 export type ConnectionsDifficulty = "easy" | "normal" | "hard";
 
 export interface ConnectionsPlayState {
+  /** Sorted comma-separated card positions (0-based) for each submitted guess. */
+  guesses: string[];
+  /** Solved category difficulty tiers (0 = Yellow .. 3 = Purple) in solve order. */
+  solvedDifficulties: number[];
+  mistakes: number;
+  difficulty?: ConnectionsDifficulty;
+  /** Legacy pre-v4 fields retained only until auto-migrated on first puzzle load. */
+  guessPositions?: string[];
+  solvedCategoryIds?: number[];
+  legacyIdGuesses?: string[];
+}
+
+export interface FourByThreePlayState {
   guesses: string[];
   solvedCategoryIds: number[];
   mistakes: number;
-  difficulty?: ConnectionsDifficulty;
 }
 
 export interface WordleInOneRoundAttempt {
@@ -72,7 +84,11 @@ export interface WordleInOnePlayState {
   rounds: WordleInOneRoundAttempt[];
 }
 
-export type PlayState = ConnectionsPlayState | WordlePlayState | WordleInOnePlayState;
+export type PlayState =
+  | ConnectionsPlayState
+  | FourByThreePlayState
+  | WordlePlayState
+  | WordleInOnePlayState;
 
 export interface PlayRecord<TState = PlayState> {
   game_id: GameId;
@@ -217,49 +233,7 @@ export interface FourByThreePuzzle {
   communitySolves?: number;
 }
 
-export interface ParsedCard {
-  position: number;
-  content: string;
-}
-
-export interface ParsedCategory {
-  difficulty: number;
-  title: string;
-  cards: ParsedCard[];
-}
-
-export interface ParsedPuzzle {
-  source_id: number | string;
-  author: string;
-  print_date: string;
-  categories: ParsedCategory[];
-}
-
-export interface D1PuzzleRow {
-  id: number;
-  print_date: string;
-  source_id: number;
-  difficulty?: number | null;
-  author: string;
-}
-
-export interface D1CategoryRow {
-  id: number;
-  puzzle_id: number;
-  difficulty: number;
-  title: string;
-  hint_card_id: number | null;
-}
-
-export interface D1CardRow {
-  id: number;
-  category_id: number;
-  position: number;
-  content: string;
-}
-
-export interface D1BonusPuzzleRow {
-  id: number;
+export interface D1GamePuzzleRow {
   game: string;
   print_date: string;
   slug: string;
@@ -267,61 +241,21 @@ export interface D1BonusPuzzleRow {
 }
 
 export interface Card {
-  id: number;
-  categoryId: number;
   position: number;
   content: string;
 }
 
 export interface Category {
-  id: number;
-  puzzleId: number;
-  hintCardId: number | null;
   difficulty: number;
   title: string;
   cards: Card[];
 }
 
 export interface Puzzle {
-  id: number;
   printDate: string;
   sourceId: number;
   author: string;
   categories: Category[];
-}
-
-export interface StoredPuzzle {
-  id: number;
-  print_date: string;
-  status: PuzzleStatus;
-}
-
-export interface StoredCategory {
-  id: number;
-  puzzle_id: number;
-  difficulty: number;
-  title: string;
-}
-
-export interface StoredCard {
-  id: number;
-  puzzle_id: number;
-  category_id: number;
-  position: number;
-  content: string;
-}
-
-export interface StoredGuess {
-  id: number;
-  puzzle_id: number;
-  category_id: number | null;
-  guess: string;
-}
-
-export interface GameState {
-  puzzle: StoredPuzzle;
-  cards: StoredCard[];
-  categories: StoredCategory[];
 }
 
 export type ArchiveTarget =
@@ -363,27 +297,30 @@ export interface RawConnectionsBotMetadata {
 }
 
 /**
- * Compact tuple parsed from Connections Bot branchFrequency guesses-*.tsv:
- * [priorGuesses, nextGuess, nPlayers, success]
+ * Pre-aggregated move tuple for a Connections Bot board state:
+ * [code (sorted 4-letter card positions), players, wins]
  */
-export type ConnectionsBotBranchRow = [
-  priorGuesses: string,
-  nextGuess: string,
-  nPlayers: number,
-  success: number,
-];
+export type ConnectionsBotBranchMove = [code: string, players: number, wins: number];
 
-export interface ConnectionsBotBranch {
+/**
+ * Compact pre-calculated move distribution for one (guessNum, solvedKey) state.
+ * `t` is the exact total player count before tail pruning; `m` holds moves sorted
+ * descending by player count.
+ */
+export interface ConnectionsBotCompactBranch {
+  t: number;
+  m: ConnectionsBotBranchMove[];
+}
+
+export interface ConnectionsBotCompactBranchResponse {
   printDate: string;
   guessNum: number;
   solvedKey: string;
-  rowCount: number;
-  rows: ConnectionsBotBranchRow[];
+  branch: ConnectionsBotCompactBranch;
   updatedAt: string;
 }
 
-export interface ConnectionsBotSummary {
-  printDate: string;
+export interface ConnectionsBotReportPayload {
   totalPlayers: number;
   completeCount: number;
   incompleteCount: number;
@@ -397,44 +334,23 @@ export interface ConnectionsBotSummary {
   mistakes: Record<string, number>;
   categories: Record<string, number>;
   categoriesFound: Record<string, number>;
-  mistakenGuesses: Record<string, number>;
-  metadata: RawConnectionsBotMetadata | null;
+  topMistakes: Record<string, number>;
+  redHerringLabels: Record<string, string[]>;
+  branches: Record<string, ConnectionsBotCompactBranch>;
+}
+
+export interface ConnectionsBotSummary extends ConnectionsBotReportPayload {
+  printDate: string;
   branchesCount: number;
   updatedAt: string;
 }
 
-export interface D1ConnectionsBotSummaryRow {
+export interface D1ConnectionsBotReportRow {
   print_date: string;
-  total_players: number;
-  complete_count: number;
-  incomplete_count: number;
-  success_count: number;
-  failure_count: number;
   win_rate: number;
   average_mistakes: number;
-  average_categories: number;
-  illogical_guesses: number;
-  yellow_percentile: number | null;
-  green_percentile: number | null;
-  blue_percentile: number | null;
-  purple_percentile: number | null;
-  win_percentile: number | null;
-  mistakes_json: string;
-  categories_json: string;
-  categories_found_json: string;
-  mistaken_guesses_json: string;
-  metadata_json: string | null;
-  raw_summary_json: string;
   branches_count: number;
-  updated_at: string;
-}
-
-export interface D1ConnectionsBotBranchRow {
-  print_date: string;
-  guess_num: number;
-  solved_key: string;
-  row_count: number;
-  rows_json: string;
+  report_json: string;
   updated_at: string;
 }
 
@@ -457,4 +373,99 @@ export interface SyncResultItem {
 export interface SyncResponse {
   ok: boolean;
   results: SyncResultItem[];
+}
+
+export type ExternalSyncState = "disconnected" | "connected" | "expired";
+
+export interface PasskeySummary {
+  credentialId: string;
+  label: string;
+  deviceType: string;
+  backedUp: boolean;
+  createdAt: string;
+  lastUsedAt: string;
+}
+
+export interface ExternalSyncStatus {
+  status: ExternalSyncState;
+  externalUserId: string | null;
+  verifiedAt: string | null;
+}
+
+export interface AuthUser {
+  id: string;
+  handle: string;
+  createdAt: string;
+  passkeys: PasskeySummary[];
+  externalSync: ExternalSyncStatus;
+}
+
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  user: AuthUser | null;
+}
+
+export interface PlaySyncResponse {
+  plays: PlayRecord[];
+  mergedCount: number;
+}
+
+export interface SinglePlaySyncResponse {
+  play: PlayRecord | null;
+  externalSynced?: boolean;
+  externalStatus?: ExternalSyncState;
+  externalError?: string;
+}
+
+export interface D1UserRow {
+  id: string;
+  handle: string;
+  ext_token_enc: string | null;
+  ext_user_id: string | null;
+  ext_status: ExternalSyncState;
+  ext_verified_at: string | null;
+  created_at: string;
+}
+
+export interface D1UserPasskeyRow {
+  credential_id: string;
+  user_id: string;
+  public_key: string;
+  counter: number;
+  transports: string;
+  device_type: string;
+  backed_up: number;
+  label: string;
+  created_at: string;
+  last_used_at: string;
+}
+
+export interface D1UserSessionRow {
+  token_hash: string;
+  user_id: string;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface D1AuthChallengeRow {
+  challenge: string;
+  kind: "register" | "login";
+  user_id: string | null;
+  handle: string | null;
+  expires_at: string;
+}
+
+export interface D1UserPlayRow {
+  user_id: string;
+  game_id: GameId;
+  print_date: string;
+  status: PuzzleStatus;
+  won: number;
+  attempts: number;
+  score: number;
+  max_score: number;
+  started_at: string;
+  completed_at: string | null;
+  state_json: string;
+  updated_at: string;
 }

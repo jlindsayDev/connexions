@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
-  buildSummaryD1Row,
+  buildCompactReportRow,
   fetchAllConnectionsBotBranchesFromSource,
   fetchConnectionsBotSummaryFromSource,
 } from "../lib/connections-bot.ts";
@@ -122,24 +122,12 @@ const generateSqlForDate = async (
     const raw = (await res.json()) as RawSourcePuzzle;
     const formatted = formatRawConnectionsPuzzle(raw, dateStr);
     const sourceId = formatted.sourceId;
-    const pDate = sqlLiteral(formatted.printDate);
-    const statements: string[] = [
-      `INSERT OR IGNORE INTO puzzles (print_date, source_id, author) VALUES (${pDate}, ${sqlLiteral(sourceId)}, ${sqlLiteral(raw.editor ?? "")});`,
-    ];
-    raw.categories.forEach((cat, difficulty) => {
-      statements.push(
-        `INSERT OR IGNORE INTO categories (puzzle_id, difficulty, title) SELECT id, ${difficulty}, ${sqlLiteral(toBase64(cat.title))} FROM puzzles WHERE print_date = ${pDate} AND NOT EXISTS (SELECT 1 FROM categories c WHERE c.puzzle_id = puzzles.id AND c.difficulty = ${difficulty});`,
-      );
-      for (const card of cat.cards) {
-        statements.push(
-          `INSERT OR IGNORE INTO cards (category_id, position, content) SELECT c.id, ${card.position}, ${sqlLiteral(toBase64(card.content))} FROM categories c JOIN puzzles p ON p.id = c.puzzle_id WHERE p.print_date = ${pDate} AND c.difficulty = ${difficulty} AND NOT EXISTS (SELECT 1 FROM cards k WHERE k.category_id = c.id AND k.position = ${card.position});`,
-        );
-      }
-    });
-    statements.push(
-      `INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES ('connections', ${pDate}, ${sqlLiteral(String(sourceId))}, ${sqlLiteral(JSON.stringify(formatted))});`,
-    );
-    return { statements, details: `source_id=${sourceId}` };
+    return {
+      statements: [
+        `INSERT OR REPLACE INTO game_puzzles (game, print_date, slug, payload) VALUES ('connections', ${sqlLiteral(formatted.printDate)}, ${sqlLiteral(String(sourceId))}, ${sqlLiteral(JSON.stringify(formatted))});`,
+      ],
+      details: `source_id=${sourceId}`,
+    };
   }
 
   if (game === "wordle") {
@@ -157,7 +145,7 @@ const generateSqlForDate = async (
     const slug = String(formatted.daysSinceLaunch ?? formatted.id ?? dateStr);
     return {
       statements: [
-        `INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES ('wordle', ${sqlLiteral(dateStr)}, ${sqlLiteral(slug)}, ${sqlLiteral(JSON.stringify(formatted))});`,
+        `INSERT OR REPLACE INTO game_puzzles (game, print_date, slug, payload) VALUES ('wordle', ${sqlLiteral(dateStr)}, ${sqlLiteral(slug)}, ${sqlLiteral(JSON.stringify(formatted))});`,
       ],
       details: `id=${slug}`,
     };
@@ -187,7 +175,7 @@ const generateSqlForDate = async (
       const formatted = formatRawConnectionsPuzzle(raw, dateStr);
       return {
         statements: [
-          `INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES (${sqlLiteral(game)}, ${sqlLiteral(dateStr)}, ${sqlLiteral(entry.slug)}, ${sqlLiteral(JSON.stringify(formatted))});`,
+          `INSERT OR REPLACE INTO game_puzzles (game, print_date, slug, payload) VALUES (${sqlLiteral(game)}, ${sqlLiteral(dateStr)}, ${sqlLiteral(entry.slug)}, ${sqlLiteral(JSON.stringify(formatted))});`,
         ],
         details: `slug=${entry.slug}`,
       };
@@ -213,7 +201,7 @@ const generateSqlForDate = async (
     };
     return {
       statements: [
-        `INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES (${sqlLiteral(game)}, ${sqlLiteral(dateStr)}, ${sqlLiteral(entry.slug)}, ${sqlLiteral(JSON.stringify(formatted))});`,
+        `INSERT OR REPLACE INTO game_puzzles (game, print_date, slug, payload) VALUES (${sqlLiteral(game)}, ${sqlLiteral(dateStr)}, ${sqlLiteral(entry.slug)}, ${sqlLiteral(JSON.stringify(formatted))});`,
       ],
       details: `slug=${entry.slug}`,
     };
@@ -278,7 +266,7 @@ const generateSqlForDate = async (
 
     return {
       statements: [
-        `INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES ('four-by-three', ${sqlLiteral(dateStr)}, ${sqlLiteral(dateStr)}, ${sqlLiteral(JSON.stringify(formatted))});`,
+        `INSERT OR REPLACE INTO game_puzzles (game, print_date, slug, payload) VALUES ('four-by-three', ${sqlLiteral(dateStr)}, ${sqlLiteral(dateStr)}, ${sqlLiteral(JSON.stringify(formatted))});`,
       ],
       details: `hub=${decoded.s}`,
     };
@@ -288,53 +276,21 @@ const generateSqlForDate = async (
   const { summary, metadata } = await fetchConnectionsBotSummaryFromSource(dateStr);
   const branches = includeBranches
     ? await fetchAllConnectionsBotBranchesFromSource(dateStr, 10)
-    : [];
-  const row = buildSummaryD1Row(dateStr, summary, metadata, branches.length);
-
-  const statements: string[] = [
-    `INSERT OR REPLACE INTO connections_bot_summaries (print_date, total_players, complete_count, incomplete_count, success_count, failure_count, win_rate, average_mistakes, average_categories, illogical_guesses, yellow_percentile, green_percentile, blue_percentile, purple_percentile, win_percentile, mistakes_json, categories_json, categories_found_json, mistaken_guesses_json, metadata_json, raw_summary_json, branches_count, updated_at) VALUES (${[
-      sqlLiteral(row.print_date),
-      sqlLiteral(row.total_players),
-      sqlLiteral(row.complete_count),
-      sqlLiteral(row.incomplete_count),
-      sqlLiteral(row.success_count),
-      sqlLiteral(row.failure_count),
-      sqlLiteral(row.win_rate),
-      sqlLiteral(row.average_mistakes),
-      sqlLiteral(row.average_categories),
-      sqlLiteral(row.illogical_guesses),
-      sqlLiteral(row.yellow_percentile),
-      sqlLiteral(row.green_percentile),
-      sqlLiteral(row.blue_percentile),
-      sqlLiteral(row.purple_percentile),
-      sqlLiteral(row.win_percentile),
-      sqlLiteral(row.mistakes_json),
-      sqlLiteral(row.categories_json),
-      sqlLiteral(row.categories_found_json),
-      sqlLiteral(row.mistaken_guesses_json),
-      sqlLiteral(row.metadata_json),
-      sqlLiteral(row.raw_summary_json),
-      sqlLiteral(row.branches_count),
-      sqlLiteral(row.updated_at),
-    ].join(", ")});`,
-  ];
-
-  for (const branch of branches) {
-    statements.push(
-      `INSERT OR REPLACE INTO connections_bot_branches (print_date, guess_num, solved_key, row_count, rows_json, updated_at) VALUES (${[
-        sqlLiteral(branch.printDate),
-        sqlLiteral(branch.guessNum),
-        sqlLiteral(branch.solvedKey),
-        sqlLiteral(branch.rowCount),
-        sqlLiteral(JSON.stringify(branch.rows)),
-        sqlLiteral(branch.updatedAt),
-      ].join(", ")});`,
-    );
-  }
+    : {};
+  const row = buildCompactReportRow(dateStr, summary, metadata, branches);
 
   return {
-    statements,
-    details: `players=${row.total_players}, branches=${branches.length}`,
+    statements: [
+      `INSERT OR REPLACE INTO connections_bot_reports (print_date, win_rate, average_mistakes, branches_count, report_json, updated_at) VALUES (${[
+        sqlLiteral(row.print_date),
+        sqlLiteral(row.win_rate),
+        sqlLiteral(row.average_mistakes),
+        sqlLiteral(row.branches_count),
+        sqlLiteral(row.report_json),
+        sqlLiteral(row.updated_at),
+      ].join(", ")});`,
+    ],
+    details: `players=${summary.totalPlayers ?? 0}, branches=${row.branches_count}`,
   };
 };
 

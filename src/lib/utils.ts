@@ -1,11 +1,4 @@
-import type {
-  D1CardRow,
-  D1CategoryRow,
-  D1PuzzleRow,
-  ParsedPuzzle,
-  Puzzle,
-  RawSourcePuzzle,
-} from "../types.ts";
+import type { Puzzle, RawSourcePuzzle } from "../types.ts";
 
 export const pad = (i: number): string => i.toString().padStart(2, "0");
 
@@ -125,79 +118,24 @@ export const toBase64 = (text: string): string => {
   return btoa(binString);
 };
 
-export const parseResponseJson = (json: RawSourcePuzzle, encrypt = true): ParsedPuzzle => {
-  const categories = json.categories.map(({ title, cards }, i) => ({
-    difficulty: i,
-    title: encrypt ? toBase64(title) : title,
-    cards: cards.map(({ position, content }) => ({
-      position,
-      content: encrypt ? toBase64(content) : content,
-    })),
-  }));
-
-  return {
-    source_id: json.id,
-    author: json.editor,
-    print_date: json.print_date,
-    categories,
-  };
-};
-
+/**
+ * Formats an upstream Connections payload (both 4x4 daily and 3x3 weekly) into a
+ * normalized, ID-free Puzzle where categories are keyed by `difficulty` (0..N-1)
+ * and cards are keyed by board `position` (0..M-1).
+ */
 export const formatRawConnectionsPuzzle = (raw: RawSourcePuzzle, fallbackDate: string): Puzzle => {
-  const puzzleId = Number.parseInt(String(raw.id), 10);
-  let nextCardId = 1;
-
+  const parsedSourceId = Number.parseInt(String(raw.id), 10);
   return {
-    id: puzzleId,
     printDate: raw.print_date || fallbackDate,
-    sourceId: puzzleId,
+    sourceId: Number.isNaN(parsedSourceId) ? 0 : parsedSourceId,
     author: raw.editor ?? "",
-    categories: raw.categories.map((cat, idx) => {
-      const categoryId = idx + 1;
-      return {
-        id: categoryId,
-        puzzleId,
-        hintCardId: null,
-        difficulty: idx,
-        title: toBase64(cat.title),
-        cards: cat.cards.map((card) => ({
-          id: nextCardId++,
-          categoryId,
-          position: card.position,
-          content: toBase64(card.content),
-        })),
-      };
-    }),
-  };
-};
-
-export const formatPuzzles = (
-  puzzles: D1PuzzleRow[],
-  categories: D1CategoryRow[],
-  cards: D1CardRow[],
-): Puzzle[] => {
-  const indexedCategories = Map.groupBy(categories, (c) => c.puzzle_id);
-  const indexedCards = Map.groupBy(cards, (c) => c.category_id);
-
-  return puzzles.map((puzzle) => ({
-    id: puzzle.id,
-    printDate: puzzle.print_date,
-    sourceId: puzzle.source_id,
-    author: puzzle.author,
-
-    categories: (indexedCategories.get(puzzle.id) ?? []).map((category) => ({
-      id: category.id,
-      puzzleId: category.puzzle_id,
-      hintCardId: category.hint_card_id ?? null,
-      difficulty: category.difficulty,
-      title: category.title,
-
-      cards: (indexedCards.get(category.id) ?? []).map((card) => ({
-        id: card.id,
-        categoryId: card.category_id,
+    categories: raw.categories.map((cat, difficulty) => ({
+      difficulty,
+      title: toBase64(cat.title),
+      cards: cat.cards.map((card) => ({
         position: card.position,
-        content: card.content,
+        content: toBase64(card.content),
       })),
     })),
-  }));
+  };
 };

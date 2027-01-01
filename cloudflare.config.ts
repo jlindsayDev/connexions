@@ -9,9 +9,12 @@ export default defineConfig({
       notFoundHandling: "404-page",
       runWorkerFirst: [
         "/puzzles/*",
+        "/wordle/*",
         "/bonus/*",
         "/four-by-three/*",
         "/stats/*",
+        "/auth/*",
+        "/user/*",
         "/sync",
         "/fetch_all",
       ],

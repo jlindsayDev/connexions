@@ -18,6 +18,7 @@
     "deploy": "cf deploy"
   },
   "dependencies": {
+    "@simplewebauthn/server": "^14.2.1",
     "lit": "^3.3.3"
   },
   "devDependencies": {

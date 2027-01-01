@@ -21,7 +21,10 @@
     "src/games/**/*.ts",
     "src/styles/**/*.ts",
     "src/lib/client.ts",
+    "src/lib/connections-state.ts",
     "src/lib/db.ts",
+    "src/lib/play-merge.ts",
+    "src/lib/sync.ts",
     "src/lib/text-fit.ts",
     "src/lib/utils.ts",
     "src/lib/wordle-words.ts"
