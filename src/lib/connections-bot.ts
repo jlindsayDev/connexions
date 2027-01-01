@@ -1,4 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
+import { fromBase64 } from "../lib/utils.ts";
 import type {
   ConnectionsBotBranch,
   ConnectionsBotBranchRow,
@@ -9,11 +10,11 @@ import type {
   RawConnectionsBotSummary,
 } from "../types.ts";
 
-const CONNECTIONS_BOT_BASE = "https://static01.nyt.com/newsgraphics/2024/connections-bot";
+const CONNECTIONS_BOT_BASE = fromBase64(
+  "aHR0cHM6Ly9zdGF0aWMwMS5ueXQuY29tL25ld3NncmFwaGljcy8yMDI0L2Nvbm5lY3Rpb25zLWJvdAo=",
+);
 const CONNECTIONS_BOT_HEADERS = {
   "User-Agent": "curl/8.7.1",
-  Origin: "https://www.nytimes.com",
-  Referer: "https://www.nytimes.com/",
 };
 
 export interface BranchStateKey {

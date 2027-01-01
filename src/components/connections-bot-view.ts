@@ -964,7 +964,7 @@ export class ConnectionsBotView extends LitElement {
         }
 
         <div class="bot-footer">
-          <span>Data from NYT Connections Bot</span>
+          <span>Data from Connections Bot</span>
           <button type="button" class="action-btn" @click=${this.#close}>← Back to Puzzle</button>
         </div>
       </div>

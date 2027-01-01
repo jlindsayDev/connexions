@@ -37,12 +37,11 @@ const TARGET_DEFAULTS: Record<ArchiveTarget, { startDate: string; cadence: "dail
 };
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const NYT_SVC_BASE = fromBase64("aHR0cHM6Ly93d3cubnl0aW1lcy5jb20vc3ZjLw==");
-const FOUR_BY_THREE_API_BASE = "https://games-api.hankgreen.com/four-by-three";
-const FOUR_BY_THREE_HEADERS = {
-  Origin: "https://www.hankgreen.com",
-  Referer: "https://www.hankgreen.com/",
-};
+const SRC_SVC_BASE = fromBase64("aHR0cHM6Ly93d3cubnl0aW1lcy5jb20vc3ZjLw==");
+const FOUR_BY_THREE_API_BASE = fromBase64(
+  "aHR0cHM6Ly9nYW1lcy1hcGkuaGFua2dyZWVuLmNvbS9mb3VyLWJ5LXRocmVlCg==",
+);
+const FOUR_BY_THREE_HEADERS = {};
 
 const formatUtcDate = (date: Date): string =>
   padNums(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
@@ -114,7 +113,7 @@ const generateSqlForDate = async (
   includeBranches: boolean,
 ): Promise<{ statements: string[]; details: string }> => {
   if (game === "connections") {
-    const res = await fetchWithRetry(`${NYT_SVC_BASE}connections/v2/${dateStr}.json`, {});
+    const res = await fetchWithRetry(`${SRC_SVC_BASE}connections/v2/${dateStr}.json`, {});
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const raw = (await res.json()) as RawSourcePuzzle;
     const formatted = formatRawConnectionsPuzzle(raw, dateStr);
@@ -141,7 +140,7 @@ const generateSqlForDate = async (
 
   if (game === "connections-3x3" || game === "wordle-in-one") {
     const manifestRes = await fetchWithRetry(
-      `${NYT_SVC_BASE}games/bonus/week/v1/${dateStr}.json`,
+      `${SRC_SVC_BASE}games/bonus/week/v1/${dateStr}.json`,
       {},
     );
     if (!manifestRes.ok) throw new Error(`Manifest HTTP ${manifestRes.status}`);
@@ -155,7 +154,7 @@ const generateSqlForDate = async (
 
     if (game === "connections-3x3") {
       const res = await fetchWithRetry(
-        `${NYT_SVC_BASE}connections/v2/bonus/${entry.slug}.json`,
+        `${SRC_SVC_BASE}connections/v2/bonus/${entry.slug}.json`,
         {},
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -170,7 +169,7 @@ const generateSqlForDate = async (
     }
 
     const res = await fetchWithRetry(
-      `${NYT_SVC_BASE}wordle-in-one/v1/bonus/${entry.slug}.json`,
+      `${SRC_SVC_BASE}wordle-in-one/v1/bonus/${entry.slug}.json`,
       {},
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

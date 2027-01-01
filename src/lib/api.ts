@@ -142,10 +142,10 @@ export const ensureSchema = async (db: D1Database): Promise<void> => {
   schemaInitialized = true;
 };
 
-const NYT_SVC_BASE = fromBase64("aHR0cHM6Ly93d3cubnl0aW1lcy5jb20vc3ZjLw==");
+const SRC_SVC_BASE = fromBase64("aHR0cHM6Ly93d3cubnl0aW1lcy5jb20vc3ZjLw==");
 
 export const fetchPuzzleFromSource = async (dateStr: string): Promise<ParsedPuzzle> => {
-  const url = `${NYT_SVC_BASE}connections/v2/${dateStr}.json`;
+  const url = `${SRC_SVC_BASE}connections/v2/${dateStr}.json`;
   const response = await fetch(url);
   console.info(`HTTP GET [${response.status}] ${url}`);
   if (!response.ok) {
@@ -156,7 +156,7 @@ export const fetchPuzzleFromSource = async (dateStr: string): Promise<ParsedPuzz
 };
 
 export const fetchBonusWeekManifest = async (dateStr: string): Promise<RawBonusWeekEntry[]> => {
-  const url = `${NYT_SVC_BASE}games/bonus/week/v1/${dateStr}.json`;
+  const url = `${SRC_SVC_BASE}games/bonus/week/v1/${dateStr}.json`;
   const response = await fetch(url);
   console.info(`HTTP GET [${response.status}] ${url}`);
   if (!response.ok) {
@@ -213,7 +213,7 @@ export const fetchOrInsertConnections3x3 = async (
     throw new Error(`No Connections 3x3 puzzle found for week of ${dateStr}.`);
   }
 
-  const url = `${NYT_SVC_BASE}connections/v2/bonus/${entry.slug}.json`;
+  const url = `${SRC_SVC_BASE}connections/v2/bonus/${entry.slug}.json`;
   const response = await fetch(url);
   console.info(`HTTP GET [${response.status}] ${url}`);
   if (!response.ok) {
@@ -240,7 +240,7 @@ export const fetchOrInsertWordleInOne = async (
     throw new Error(`No Wordle in One puzzle found for week of ${dateStr}.`);
   }
 
-  const url = `${NYT_SVC_BASE}wordle-in-one/v1/bonus/${entry.slug}.json`;
+  const url = `${SRC_SVC_BASE}wordle-in-one/v1/bonus/${entry.slug}.json`;
   const response = await fetch(url);
   console.info(`HTTP GET [${response.status}] ${url}`);
   if (!response.ok) {

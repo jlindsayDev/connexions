@@ -21,7 +21,7 @@ export const getTodayString = (): string => {
 };
 
 /**
- * NYT weekly bonus puzzles drop every Wednesday (day index 3).
+ * Weekly bonus puzzles drop every Wednesday (day index 3).
  * Returns the most recent Wednesday on or before `reference` as YYYY-MM-DD.
  */
 export const getLatestWednesday = (reference = new Date()): string => {
