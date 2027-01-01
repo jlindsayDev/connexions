@@ -23,6 +23,7 @@
     "src/lib/client.ts",
     "src/lib/db.ts",
     "src/lib/text-fit.ts",
-    "src/lib/utils.ts"
+    "src/lib/utils.ts",
+    "src/lib/wordle-words.ts"
   ]
 }

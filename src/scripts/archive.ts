@@ -16,12 +16,15 @@ import type {
   RawFourByThreePuzzleResponse,
   RawSourcePuzzle,
   RawWordleInOneResponse,
+  RawWordleResponse,
   SyncResponse,
   WordleInOnePuzzle,
+  WordlePuzzle,
 } from "../types.ts";
 
 const ALL_TARGETS: readonly ArchiveTarget[] = [
   "connections",
+  "wordle",
   "four-by-three",
   "connections-3x3",
   "wordle-in-one",
@@ -30,6 +33,7 @@ const ALL_TARGETS: readonly ArchiveTarget[] = [
 
 const TARGET_DEFAULTS: Record<ArchiveTarget, { startDate: string; cadence: "daily" | "weekly" }> = {
   connections: { startDate: "2023-06-12", cadence: "daily" },
+  wordle: { startDate: "2021-06-19", cadence: "daily" },
   "four-by-three": { startDate: "2026-06-11", cadence: "daily" },
   "connections-3x3": { startDate: "2026-08-26", cadence: "weekly" },
   "wordle-in-one": { startDate: "2026-08-26", cadence: "weekly" },
@@ -136,6 +140,27 @@ const generateSqlForDate = async (
       `INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES ('connections', ${pDate}, ${sqlLiteral(String(sourceId))}, ${sqlLiteral(JSON.stringify(formatted))});`,
     );
     return { statements, details: `source_id=${sourceId}` };
+  }
+
+  if (game === "wordle") {
+    const res = await fetchWithRetry(`${SRC_SVC_BASE}wordle/v2/${dateStr}.json`, {});
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const raw = (await res.json()) as RawWordleResponse;
+    if (!raw.solution) throw new Error(`Missing solution for ${dateStr}`);
+    const formatted: WordlePuzzle = {
+      id: raw.id,
+      printDate: raw.print_date || dateStr,
+      daysSinceLaunch: typeof raw.days_since_launch === "number" ? raw.days_since_launch : null,
+      author: raw.editor ?? "",
+      solution: toBase64(raw.solution.trim().toUpperCase()),
+    };
+    const slug = String(formatted.daysSinceLaunch ?? formatted.id ?? dateStr);
+    return {
+      statements: [
+        `INSERT OR REPLACE INTO bonus_puzzles (game, print_date, slug, payload) VALUES ('wordle', ${sqlLiteral(dateStr)}, ${sqlLiteral(slug)}, ${sqlLiteral(JSON.stringify(formatted))});`,
+      ],
+      details: `id=${slug}`,
+    };
   }
 
   if (game === "connections-3x3" || game === "wordle-in-one") {
@@ -341,7 +366,7 @@ Usage:
   npm run archive -- [options]
 
 Options:
-  --game <list>     Comma-separated targets: all, connections, four-by-three,
+  --game <list>     Comma-separated targets: all, connections, wordle, four-by-three,
                     connections-3x3, wordle-in-one, connections-bot (default: all)
   --from <date>     Start date YYYY-MM-DD (default: each game's verified launch date)
   --to <date>       End date YYYY-MM-DD (default: today UTC)

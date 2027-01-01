@@ -50,19 +50,10 @@
 
 .game-picker {
   display: flex;
-  align-items: center;
-  gap: 0.65rem;
-}
-
-.game-picker-label {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
 }
 
 .game-select {
-  flex: 1 1 auto;
+  inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 44px;
   padding-block: 0.5rem;

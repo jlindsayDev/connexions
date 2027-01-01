@@ -1,5 +1,5 @@
 .board {
-  gap: 1rem;
+  gap: 0.9rem;
 }
 
 .round-nav {
@@ -65,6 +65,68 @@
   gap: 0.5rem;
 }
 
+.wordle-grid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  inline-size: 100%;
+}
+
+.wordle-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  inline-size: 100%;
+
+  & .letter-row {
+    grid-column: 2;
+  }
+}
+
+.remaining-count {
+  grid-column: 3;
+  justify-self: start;
+  min-inline-size: 2.35rem;
+  padding-block: 0.25rem;
+  padding-inline: 0.45rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  text-align: center;
+  opacity: 1;
+  transition:
+    opacity 160ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  &.remaining-count--narrow {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  &.remaining-count--solved {
+    background: var(--wordle-correct-bg);
+    border-color: var(--wordle-correct-bg);
+    color: var(--wordle-correct-text);
+  }
+}
+
+.wordle-mode-group {
+  --difficulty-columns: 2;
+}
+
 .row-label {
   font-size: 0.75rem;
   font-weight: 600;
@@ -73,8 +135,8 @@
 
 .letter-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(48px, 60px));
-  gap: 0.45rem;
+  grid-template-columns: repeat(5, minmax(48px, 58px));
+  gap: 0.4rem;
 }
 
 .tile {
@@ -244,6 +306,34 @@
 }
 
 @media (width < 900px) {
+  .board {
+    gap: 0.65rem;
+  }
+
+  .wordle-grid {
+    gap: 0.35rem;
+
+    & .wordle-row {
+      gap: 0.35rem;
+    }
+
+    & .letter-row {
+      grid-template-columns: repeat(5, minmax(42px, 50px));
+      gap: 0.3rem;
+    }
+
+    & .tile {
+      font-size: 1.35rem;
+    }
+
+    & .remaining-count {
+      min-inline-size: 2rem;
+      padding-block: 0.2rem;
+      padding-inline: 0.3rem;
+      font-size: 0.75rem;
+    }
+  }
+
   .keyboard {
     margin-block-start: auto;
     padding-block-end: calc(0.75rem + env(safe-area-inset-bottom, 0px));
@@ -251,7 +341,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.round-step, .tile, .key) {
+  :is(.round-step, .tile, .key, .remaining-count) {
     transition: none;
   }
 }

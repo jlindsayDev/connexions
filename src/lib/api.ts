@@ -16,8 +16,10 @@ import type {
   RawFourByThreePuzzleResponse,
   RawSourcePuzzle,
   RawWordleInOneResponse,
+  RawWordleResponse,
   SyncResultItem,
   WordleInOnePuzzle,
+  WordlePuzzle,
 } from "../types.ts";
 import {
   buildSummaryD1Row,
@@ -262,6 +264,38 @@ export const fetchOrInsertWordleInOne = async (
   };
 
   await cacheBonusPuzzle(db, "wordle-in-one", dateStr, entry.slug, formatted);
+  return formatted;
+};
+
+export const fetchOrInsertWordle = async (
+  db: D1Database,
+  dateStr: string,
+): Promise<WordlePuzzle> => {
+  const cached = await getCachedBonusPuzzle<WordlePuzzle>(db, "wordle", dateStr);
+  if (cached) return cached;
+
+  const url = `${SRC_SVC_BASE}wordle/v2/${dateStr}.json`;
+  const response = await fetch(url);
+  console.info(`HTTP GET [${response.status}] ${url}`);
+  if (!response.ok) {
+    throw new Error(`No Wordle puzzle for ${dateStr} (HTTP ${response.status}).`);
+  }
+
+  const raw = (await response.json()) as RawWordleResponse;
+  if (!raw.solution) {
+    throw new Error(`Invalid Wordle puzzle payload for ${dateStr}.`);
+  }
+
+  const formatted: WordlePuzzle = {
+    id: raw.id,
+    printDate: raw.print_date || dateStr,
+    daysSinceLaunch: typeof raw.days_since_launch === "number" ? raw.days_since_launch : null,
+    author: raw.editor ?? "",
+    solution: toBase64(raw.solution.trim().toUpperCase()),
+  };
+
+  const slug = String(formatted.daysSinceLaunch ?? formatted.id ?? dateStr);
+  await cacheBonusPuzzle(db, "wordle", dateStr, slug, formatted);
   return formatted;
 };
 
@@ -607,13 +641,20 @@ export const archiveTargetDate = async (
       };
     }
 
-    if (game === "connections-3x3" || game === "wordle-in-one" || game === "four-by-three") {
+    if (
+      game === "wordle" ||
+      game === "connections-3x3" ||
+      game === "wordle-in-one" ||
+      game === "four-by-three"
+    ) {
       const existing = await getCachedBonusPuzzle<unknown>(db, game, dateStr);
       if (existing && !force) {
         return { game, date: dateStr, status: "skipped", details: "Already archived" };
       }
 
-      if (game === "connections-3x3") {
+      if (game === "wordle") {
+        await fetchOrInsertWordle(db, dateStr);
+      } else if (game === "connections-3x3") {
         await fetchOrInsertConnections3x3(db, dateStr);
       } else if (game === "wordle-in-one") {
         await fetchOrInsertWordleInOne(db, dateStr);
@@ -675,6 +716,7 @@ export const syncDailySchedule = async (
 
   const tasks: Array<() => Promise<SyncResultItem>> = [
     () => archiveTargetDate(db, "connections", todayStr),
+    () => archiveTargetDate(db, "wordle", todayStr),
     () => archiveTargetDate(db, "four-by-three", todayStr),
     () => archiveTargetDate(db, "connections-3x3", latestWedStr),
     () => archiveTargetDate(db, "wordle-in-one", latestWedStr),

@@ -13,6 +13,13 @@ export const GAME_REGISTRY: readonly GameDefinition[] = [
     description: "Group four sets of four related words.",
   },
   {
+    id: "daily-wordle",
+    label: "Wordle",
+    cadence: "daily",
+    tagName: "wordle-game",
+    description: "Guess the five-letter word in six tries.",
+  },
+  {
     id: "daily-four-by-three",
     label: "Four by Three",
     cadence: "daily",

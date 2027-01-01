@@ -61,12 +61,18 @@ export interface WordleInOneRoundAttempt {
   solved: boolean;
 }
 
+export interface WordlePlayState {
+  guesses: string[];
+  won: boolean;
+  hardMode?: boolean;
+}
+
 export interface WordleInOnePlayState {
   currentRound: number;
   rounds: WordleInOneRoundAttempt[];
 }
 
-export type PlayState = ConnectionsPlayState | WordleInOnePlayState;
+export type PlayState = ConnectionsPlayState | WordlePlayState | WordleInOnePlayState;
 
 export interface PlayRecord<TState = PlayState> {
   game_id: GameId;
@@ -141,6 +147,22 @@ export interface RawWordleInOneResponse {
 
 export interface WordleInOneRound {
   start: string;
+  solution: string;
+}
+
+export interface RawWordleResponse {
+  id: number;
+  solution: string;
+  print_date: string;
+  days_since_launch?: number;
+  editor?: string;
+}
+
+export interface WordlePuzzle {
+  id: number;
+  printDate: string;
+  daysSinceLaunch: number | null;
+  author: string;
   solution: string;
 }
 
@@ -304,6 +326,7 @@ export interface GameState {
 
 export type ArchiveTarget =
   | "connections"
+  | "wordle"
   | "four-by-three"
   | "connections-3x3"
   | "wordle-in-one"

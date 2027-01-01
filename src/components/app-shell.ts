@@ -277,6 +277,8 @@ export class ConnexionsApp extends LitElement {
     switch (this.activeGameId) {
       case "daily-connections":
         return html`<connections-game .date=${this.selectedDate}></connections-game>`;
+      case "daily-wordle":
+        return html`<wordle-game .date=${this.selectedDate}></wordle-game>`;
       case "daily-four-by-three":
         return html`<four-by-three-game .date=${this.selectedDate}></four-by-three-game>`;
       case "weekly-connections":
@@ -317,10 +319,9 @@ export class ConnexionsApp extends LitElement {
             GAME_REGISTRY.length > 1
               ? html`
                   <div class="game-picker">
-                    <label class="game-picker-label" for="game-select">Game</label>
                     <select
-                      id="game-select"
                       class="game-select"
+                      aria-label="Choose a game"
                       .value=${this.activeGameId}
                       @change=${this.#handleGameSelectChange}
                     >

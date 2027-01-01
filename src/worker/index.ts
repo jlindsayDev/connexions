@@ -5,6 +5,7 @@ import {
   fetchOrInsertConnectionsBotBranch,
   fetchOrInsertFourByThree,
   fetchOrInsertPuzzle,
+  fetchOrInsertWordle,
   fetchOrInsertWordleInOne,
   insertPuzzles,
   puzzleIterator,
@@ -23,6 +24,7 @@ const CORS_HEADERS = {
 
 const VALID_ARCHIVE_TARGETS = new Set<ArchiveTarget>([
   "connections",
+  "wordle",
   "four-by-three",
   "connections-3x3",
   "wordle-in-one",
@@ -131,6 +133,34 @@ export default {
             Response.json(
               {
                 message: `Failed to get ${game} for ${date}`,
+                error: e instanceof Error ? e.message : String(e),
+              },
+              { status: 400 },
+            ),
+          );
+        }
+      }
+    }
+
+    const wordleMatch = pathname.match(/^\/wordle\/([^/]+)$/);
+    if (wordleMatch) {
+      if (request.method === "OPTIONS") {
+        return handleOptions("GET, OPTIONS");
+      }
+
+      if (request.method === "GET") {
+        const date = decodeURIComponent(wordleMatch[1]);
+        if (!ISO_DATE_RE.test(date)) {
+          return invalidDateResponse(date);
+        }
+        try {
+          const puzzle = await fetchOrInsertWordle(env.DB, date);
+          return withCors(Response.json(puzzle));
+        } catch (e) {
+          return withCors(
+            Response.json(
+              {
+                message: `Failed to get Wordle for ${date}`,
                 error: e instanceof Error ? e.message : String(e),
               },
               { status: 400 },
@@ -259,7 +289,7 @@ export default {
               {
                 ok: false,
                 error:
-                  "Invalid game. Expected one of: connections, four-by-three, connections-3x3, wordle-in-one, connections-bot",
+                  "Invalid game. Expected one of: connections, wordle, four-by-three, connections-3x3, wordle-in-one, connections-bot",
               },
               { status: 400 },
             ),

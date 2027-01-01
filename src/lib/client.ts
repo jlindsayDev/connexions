@@ -4,6 +4,7 @@ import type {
   FourByThreePuzzle,
   Puzzle,
   WordleInOnePuzzle,
+  WordlePuzzle,
 } from "../types.ts";
 
 export const requestNotifications = async (e: MouseEvent): Promise<void> => {
@@ -53,6 +54,16 @@ export const fetchConnections3x3Puzzle = async (date: string): Promise<Puzzle> =
     );
   }
   return (await response.json()) as Puzzle;
+};
+
+export const fetchWordlePuzzle = async (date: string): Promise<WordlePuzzle> => {
+  const response = await fetch(`/wordle/${date}`);
+  if (!response.ok) {
+    throw new Error(
+      await parseErrorMessage(response, `No Wordle puzzle for ${date} (HTTP ${response.status}).`),
+    );
+  }
+  return (await response.json()) as WordlePuzzle;
 };
 
 export const fetchWordleInOnePuzzle = async (date: string): Promise<WordleInOnePuzzle> => {

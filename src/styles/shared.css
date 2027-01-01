@@ -152,7 +152,7 @@
 
 .difficulty-group {
   display: inline-grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--difficulty-columns, 3), minmax(0, 1fr));
   gap: 0.25rem;
   padding: 3px;
   border-radius: var(--radius-md);

@@ -208,6 +208,7 @@ function createInMemoryD1(): MockD1Database {
 
 const isWorkerRoute = (pathname: string): boolean =>
   pathname.startsWith("/puzzles/") ||
+  pathname.startsWith("/wordle/") ||
   pathname.startsWith("/bonus/") ||
   pathname.startsWith("/four-by-three/") ||
   pathname.startsWith("/stats/") ||

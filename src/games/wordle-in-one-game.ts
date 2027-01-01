@@ -3,8 +3,6 @@ import { classMap } from "lit/directives/class-map.js";
 import { fetchWordleInOnePuzzle } from "../lib/client.ts";
 import * as db from "../lib/db.ts";
 import { fromBase64 } from "../lib/utils.ts";
-import { cssSheet, sharedStyles } from "../styles/index.ts";
-import wordleCss from "../styles/wordle-in-one.css?inline";
 import {
   type GameId,
   type PlayRecord,
@@ -13,116 +11,42 @@ import {
   type WordleInOnePuzzle,
   type WordleInOneRoundAttempt,
 } from "../types.ts";
-import { AsyncLoaderController, GameElement } from "./base.ts";
-
-type LetterState = "correct" | "present" | "absent" | "empty";
+import { AsyncLoaderController } from "./base.ts";
+import { buildKeyboardStates, evaluateWord, WordleBaseGame } from "./wordle-base.ts";
 
 interface LoadedWordleInOneData {
   puzzle: WordleInOnePuzzle;
   play: PlayRecord<WordleInOnePlayState> | undefined;
 }
 
-const WORD_LENGTH = 5;
-
-const KEYBOARD_ROWS: readonly (readonly string[])[] = [
-  ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
-  ["A", "S", "D", "F", "G", "H", "J", "K", "L"],
-  ["ENTER", "Z", "X", "C", "V", "B", "N", "M", "⌫"],
-];
-
-const STATE_PRIORITY: Record<LetterState, number> = {
-  empty: 0,
-  absent: 1,
-  present: 2,
-  correct: 3,
-};
-
-const GRAPHEME_SEGMENTER = new Intl.Segmenter("en", { granularity: "grapheme" });
-const splitGraphemes = (word: string): string[] =>
-  Array.from(GRAPHEME_SEGMENTER.segment(word), ({ segment }) => segment);
-
-/**
- * Standard two-pass Wordle evaluation handling duplicate letters accurately.
- */
-const evaluateWord = (guess: string, solution: string): LetterState[] => {
-  const guessChars = splitGraphemes(guess.toUpperCase());
-  const solChars = splitGraphemes(solution.toUpperCase());
-  const result: LetterState[] = Array<LetterState>(WORD_LENGTH).fill("absent");
-  const remaining: Record<string, number> = {};
-
-  for (let i = 0; i < WORD_LENGTH; i++) {
-    if (guessChars[i] === solChars[i]) {
-      result[i] = "correct";
-    } else {
-      const ch = solChars[i];
-      remaining[ch] = (remaining[ch] ?? 0) + 1;
-    }
-  }
-
-  for (let i = 0; i < WORD_LENGTH; i++) {
-    if (result[i] === "correct") continue;
-    const ch = guessChars[i];
-    if ((remaining[ch] ?? 0) > 0) {
-      result[i] = "present";
-      remaining[ch] -= 1;
-    }
-  }
-
-  return result;
-};
-
-export class WordleInOneGame extends GameElement {
+export class WordleInOneGame extends WordleBaseGame {
   readonly gameId: GameId = "weekly-wordle";
 
-  static override styles = [sharedStyles, cssSheet(wordleCss)];
-
   static override properties: PropertyDeclarations = {
+    ...WordleBaseGame.properties,
     rounds: { state: true },
     currentRound: { state: true },
-    currentInput: { state: true },
-    feedback: { state: true },
-    confirmingReset: { state: true },
   };
 
   declare rounds: WordleInOneRoundAttempt[];
   declare currentRound: number;
-  declare currentInput: string;
-  declare feedback: string;
-  declare confirmingReset: boolean;
 
   #loader = new AsyncLoaderController<LoadedWordleInOneData>(this);
   #puzzle: WordleInOnePuzzle | null = null;
   #solutions: string[] = [];
   #startedAt: string | null = null;
-  #listeners: AbortController | null = null;
 
   constructor() {
     super();
     this.rounds = [];
     this.currentRound = 0;
-    this.currentInput = "";
-    this.feedback = "";
-    this.confirmingReset = false;
-  }
-
-  override connectedCallback(): void {
-    super.connectedCallback();
-    this.#listeners = new AbortController();
-    window.addEventListener("keydown", this.#handleKeydown, {
-      signal: this.#listeners.signal,
-    });
-  }
-
-  override disconnectedCallback(): void {
-    this.#listeners?.abort();
-    this.#listeners = null;
-    super.disconnectedCallback();
   }
 
   protected override async loadDate(date: string): Promise<void> {
     this.currentInput = "";
     this.feedback = "";
     this.confirmingReset = false;
+    this.clearShareCopied();
     this.#startedAt = null;
 
     const loaded = await this.#loader.run(async () => {
@@ -158,64 +82,23 @@ export class WordleInOneGame extends GameElement {
     }
   }
 
-  #handleKeydown = (e: KeyboardEvent): void => {
-    if (!this.#puzzle || this.#loader.status !== "playing") return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-
-    const active = this.rounds[this.currentRound];
-    if (!active) return;
-
-    if (active.guess !== null) {
-      if (e.key === "Enter") {
-        const nextOpen = this.rounds.findIndex((r) => r.guess === null);
-        if (nextOpen >= 0) {
-          e.preventDefault();
-          this.#selectRound(nextOpen);
-        }
-      }
-      return;
-    }
-
-    if (e.key === "Backspace") {
-      e.preventDefault();
-      this.#handleKeyPress("⌫");
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      this.#handleKeyPress("ENTER");
-    } else if (/^[a-zA-Z]$/.test(e.key)) {
-      e.preventDefault();
-      this.#handleKeyPress(e.key.toUpperCase());
-    }
-  };
-
-  #handleKeyPress(key: string): void {
-    const active = this.rounds[this.currentRound];
-    if (!active || active.guess !== null) return;
-
-    this.confirmingReset = false;
-
-    if (key === "⌫") {
-      this.currentInput = this.currentInput.slice(0, -1);
-      this.feedback = "";
-      return;
-    }
-
-    if (key === "ENTER") {
-      if (this.currentInput.length !== WORD_LENGTH) {
-        this.feedback = "Enter a 5-letter word.";
-        return;
-      }
-      void this.#submitRoundGuess();
-      return;
-    }
-
-    if (this.currentInput.length < WORD_LENGTH && /^[A-Z]$/.test(key)) {
-      this.currentInput += key;
-      this.feedback = "";
-    }
+  protected override isGameActive(): boolean {
+    return this.#puzzle !== null && this.#loader.status === "playing";
   }
 
-  async #submitRoundGuess(): Promise<void> {
+  protected override canAcceptGuessInput(): boolean {
+    const active = this.rounds[this.currentRound];
+    return Boolean(active && active.guess === null);
+  }
+
+  protected override handleCompletedEnter(): boolean {
+    const nextOpen = this.rounds.findIndex((r) => r.guess === null);
+    if (nextOpen < 0) return false;
+    this.#selectRound(nextOpen);
+    return true;
+  }
+
+  protected override async submitCurrentInput(): Promise<void> {
     const active = this.rounds[this.currentRound];
     const solution = this.#solutions[this.currentRound];
     if (!this.#puzzle || !active || !solution || active.guess !== null) return;
@@ -312,28 +195,6 @@ export class WordleInOneGame extends GameElement {
     void this.loadDate(this.date);
   };
 
-  #getKeyboardStates(
-    startWord: string,
-    solution: string,
-    guess: string | null,
-  ): Map<string, LetterState> {
-    const map = new Map<string, LetterState>();
-    const apply = (word: string, states: LetterState[]) => {
-      for (let i = 0; i < word.length; i++) {
-        const ch = word[i];
-        const next = states[i];
-        const prev = map.get(ch) ?? "empty";
-        if (STATE_PRIORITY[next] > STATE_PRIORITY[prev]) {
-          map.set(ch, next);
-        }
-      }
-    };
-
-    apply(startWord, evaluateWord(startWord, solution));
-    if (guess) apply(guess, evaluateWord(guess, solution));
-    return map;
-  }
-
   override render(): TemplateResult {
     if (!this.date) {
       return this.renderEmptyDateState(
@@ -356,7 +217,11 @@ export class WordleInOneGame extends GameElement {
     const solution = this.#solutions[this.currentRound];
     const startStates = evaluateWord(round.start, solution);
     const guessStates = round.guess ? evaluateWord(round.guess, solution) : null;
-    const keyStates = this.#getKeyboardStates(round.start, solution, round.guess);
+    const keyEntries = [{ word: round.start, states: startStates }];
+    if (round.guess && guessStates) {
+      keyEntries.push({ word: round.guess, states: guessStates });
+    }
+    const keyStates = buildKeyboardStates(keyEntries);
 
     const attempts = this.rounds.filter((r) => r.guess !== null).length;
     const score = this.rounds.filter((r) => r.solved).length;
@@ -405,33 +270,10 @@ export class WordleInOneGame extends GameElement {
 
         <div class="rows">
           <span class="row-label">Clue word</span>
-          <div class="letter-row" aria-label="Clue row: ${round.start}">
-            ${splitGraphemes(round.start).map(
-              (letter, idx) => html`
-                <div
-                  class="tile tile--${startStates[idx]}"
-                  aria-label="${letter}, ${startStates[idx]}"
-                >
-                  ${letter}
-                </div>
-              `,
-            )}
-          </div>
+          ${this.renderLetterRow(round.start, startStates, `Clue row: ${round.start}`)}
 
           <span class="row-label">Your guess</span>
-          <div class="letter-row" aria-label="Your guess row">
-            ${Array.from({ length: WORD_LENGTH }, (_, idx) => {
-              const letter = round.guess ? round.guess[idx] : (this.currentInput[idx] ?? "");
-              const stateClass = guessStates
-                ? `tile--${guessStates[idx]}`
-                : letter
-                  ? "tile--filled"
-                  : "";
-              return html`
-                <div class="tile ${stateClass}" aria-label=${letter || "blank"}>${letter}</div>
-              `;
-            })}
-          </div>
+          ${this.renderLetterRow(round.guess ?? this.currentInput, guessStates, "Your guess row")}
         </div>
 
         ${this.renderFeedback({ text: feedbackText, tone: feedbackTone })}
@@ -450,35 +292,7 @@ export class WordleInOneGame extends GameElement {
               `
             : nothing
         }
-        ${
-          round.guess === null
-            ? html`
-                <div class="keyboard" role="group" aria-label="Letter keyboard">
-                  ${KEYBOARD_ROWS.map(
-                    (row) => html`
-                      <div class="key-row">
-                        ${row.map((key) => {
-                          const isWide = key === "ENTER" || key === "⌫";
-                          const state = !isWide ? keyStates.get(key) : undefined;
-                          const stateClass = state && state !== "empty" ? `key--${state}` : "";
-                          return html`
-                            <button
-                              type="button"
-                              class="key ${isWide ? "key--wide" : ""} ${stateClass}"
-                              aria-label=${key === "⌫" ? "Backspace" : key}
-                              @click=${() => this.#handleKeyPress(key)}
-                            >
-                              ${key}
-                            </button>
-                          `;
-                        })}
-                      </div>
-                    `,
-                  )}
-                </div>
-              `
-            : nothing
-        }
+        ${round.guess === null ? this.renderKeyboard(keyStates) : nothing}
         ${
           allCompleted
             ? html`
