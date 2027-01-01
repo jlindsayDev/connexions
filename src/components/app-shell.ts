@@ -9,6 +9,7 @@ import type {
   DateSelectDetail,
   DayStatusMap,
   GameCadence,
+  GameDefinition,
   GameId,
   GameProgressDetail,
   GameStatsSummary,
@@ -47,6 +48,13 @@ const EMPTY_STATS: GameStatsSummary = {
   won: 0,
   winRate: 0,
 };
+
+const GAMES_BY_CADENCE = Map.groupBy(GAME_REGISTRY, (game) => game.cadence);
+
+const GAME_GROUPS: readonly { label: string; games: readonly GameDefinition[] }[] = [
+  { label: "Daily", games: GAMES_BY_CADENCE.get("daily") ?? [] },
+  { label: "Weekly", games: GAMES_BY_CADENCE.get("weekly") ?? [] },
+].filter((group) => group.games.length > 0);
 
 export class ConnexionsApp extends LitElement {
   static override styles = [sharedStyles, cssSheet(appShellCss)];
@@ -194,6 +202,11 @@ export class ConnexionsApp extends LitElement {
     void this.#refreshGameData(nextId, year, month);
   }
 
+  #handleGameSelectChange = (e: Event): void => {
+    const select = e.currentTarget as HTMLSelectElement;
+    this.#selectGame(select.value as GameId);
+  };
+
   #openDate(date: string, enterPlayOnMobile: boolean): void {
     const activeGame = getGameDefinition(this.activeGameId);
     const { year, month } = parseYearMonth(date);
@@ -303,23 +316,29 @@ export class ConnexionsApp extends LitElement {
           ${
             GAME_REGISTRY.length > 1
               ? html`
-                  <nav class="game-switcher" aria-label="Games">
-                    ${GAME_REGISTRY.map(
-                      (game) => html`
-                        <button
-                          type="button"
-                          class=${classMap({
-                            "game-tab": true,
-                            "game-tab--active": game.id === this.activeGameId,
-                          })}
-                          aria-current=${game.id === this.activeGameId ? "page" : "false"}
-                          @click=${() => this.#selectGame(game.id)}
-                        >
-                          ${game.label}
-                        </button>
-                      `,
-                    )}
-                  </nav>
+                  <div class="game-picker">
+                    <label class="game-picker-label" for="game-select">Game</label>
+                    <select
+                      id="game-select"
+                      class="game-select"
+                      .value=${this.activeGameId}
+                      @change=${this.#handleGameSelectChange}
+                    >
+                      ${GAME_GROUPS.map(
+                        (group) => html`
+                          <optgroup label=${group.label}>
+                            ${group.games.map(
+                              (game) => html`
+                                <option value=${game.id} ?selected=${game.id === this.activeGameId}>
+                                  ${game.label}
+                                </option>
+                              `,
+                            )}
+                          </optgroup>
+                        `,
+                      )}
+                    </select>
+                  </div>
                 `
               : nothing
           }

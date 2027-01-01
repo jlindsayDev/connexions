@@ -48,46 +48,44 @@
   font-variant-numeric: tabular-nums;
 }
 
-.game-switcher {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.3rem;
-  padding: 0.25rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+.game-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
 }
 
-.game-tab {
-  min-block-size: 40px;
-  padding-block: 0.45rem;
-  padding-inline: 0.65rem;
-  border: 0;
-  border-radius: calc(var(--radius-md) - 2px);
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
+.game-picker-label {
   font-size: 0.82rem;
   font-weight: 600;
+  color: var(--text-muted);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.game-select {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding-block: 0.5rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
   cursor: pointer;
   transition:
     background-color 150ms ease,
-    color 150ms ease;
+    border-color 150ms ease;
 
   &:hover {
-    color: var(--text-primary);
+    background: var(--bg-surface-hover);
   }
 
   &:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
-  }
-
-  &.game-tab--active {
-    background: var(--bg-canvas);
-    color: var(--text-primary);
   }
 }
 
@@ -235,7 +233,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .game-tab {
+  .game-select {
     transition: none;
   }
 }
