@@ -243,6 +243,55 @@ dialog.account-dialog {
   }
 }
 
+.token-help {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+
+  & code,
+  & kbd {
+    padding-inline: 0.25rem;
+    padding-block: 0.05rem;
+    border-radius: var(--radius-xs, 4px);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    color: var(--text-primary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.74rem;
+  }
+}
+
+.token-help-summary {
+  cursor: pointer;
+  user-select: none;
+  font-weight: 600;
+  color: var(--text-muted);
+
+  &:hover {
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs, 4px);
+  }
+}
+
+.token-help-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-block: 0.45rem 0;
+  margin-inline: 0;
+  padding-inline-start: 1.15rem;
+
+  & strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+}
+
 .hidden-file-input {
   display: none;
 }

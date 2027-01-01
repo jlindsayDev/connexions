@@ -161,6 +161,24 @@ const markExternalExpired = async (db: D1Database, userId: string): Promise<void
   await db.prepare("UPDATE users SET ext_status = ? WHERE id = ?").bind("expired", userId).run();
 };
 
+const persistRefreshedExternalToken = async (
+  db: D1Database,
+  userId: string,
+  refreshedToken: string | undefined,
+  sessionSecret: string | undefined,
+): Promise<void> => {
+  if (!refreshedToken) return;
+  try {
+    const encrypted = await encryptSecret(refreshedToken, sessionSecret);
+    await db
+      .prepare("UPDATE users SET ext_token_enc = ? WHERE id = ?")
+      .bind(encrypted, userId)
+      .run();
+  } catch {
+    // Non-fatal: existing stored token remains valid until next rotation.
+  }
+};
+
 const getDecryptedExternalToken = async (
   user: D1UserRow,
   env: WorkerEnv,
@@ -345,7 +363,8 @@ const handleUserRoutes = async (
         );
       }
 
-      const encrypted = await encryptSecret(extracted, env.SESSION_SECRET);
+      const tokenToStore = verification.refreshedToken ?? extracted;
+      const encrypted = await encryptSecret(tokenToStore, env.SESSION_SECRET);
       const verifiedAt = new Date().toISOString();
       await env.DB.prepare(
         "UPDATE users SET ext_token_enc = ?, ext_user_id = ?, ext_status = ?, ext_verified_at = ? WHERE id = ?",
@@ -475,6 +494,12 @@ const handleUserRoutes = async (
                 await markExternalExpired(env.DB, userRow.id);
                 externalStatus = "expired";
               } else {
+                await persistRefreshedExternalToken(
+                  env.DB,
+                  userRow.id,
+                  pulled.refreshedToken,
+                  env.SESSION_SECRET,
+                );
                 externalSynced = true;
                 if (pulled.play) {
                   const merged = play ? mergePlayRecords(play, pulled.play) : pulled.play;
@@ -491,6 +516,12 @@ const handleUserRoutes = async (
                 await markExternalExpired(env.DB, userRow.id);
                 externalStatus = "expired";
               } else {
+                await persistRefreshedExternalToken(
+                  env.DB,
+                  userRow.id,
+                  pulled.refreshedToken,
+                  env.SESSION_SECRET,
+                );
                 externalSynced = true;
                 if (pulled.play) {
                   const merged = play ? mergePlayRecords(play, pulled.play) : pulled.play;
@@ -555,12 +586,19 @@ const handleUserRoutes = async (
                 extToken,
                 puzzle,
                 merged as PlayRecord<WordlePlayState>,
+                userRow.ext_user_id,
               );
               if (pushed.authExpired) {
                 await markExternalExpired(env.DB, userRow.id);
                 externalStatus = "expired";
                 externalError = pushed.error;
               } else {
+                await persistRefreshedExternalToken(
+                  env.DB,
+                  userRow.id,
+                  pushed.refreshedToken,
+                  env.SESSION_SECRET,
+                );
                 externalSynced = pushed.ok;
                 externalError = pushed.error;
               }
@@ -570,12 +608,19 @@ const handleUserRoutes = async (
                 extToken,
                 puzzle,
                 merged as PlayRecord<ConnectionsPlayState>,
+                userRow.ext_user_id,
               );
               if (pushed.authExpired) {
                 await markExternalExpired(env.DB, userRow.id);
                 externalStatus = "expired";
                 externalError = pushed.error;
               } else {
+                await persistRefreshedExternalToken(
+                  env.DB,
+                  userRow.id,
+                  pushed.refreshedToken,
+                  env.SESSION_SECRET,
+                );
                 externalSynced = pushed.ok;
                 externalError = pushed.error;
               }

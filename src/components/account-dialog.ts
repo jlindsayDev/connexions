@@ -14,8 +14,11 @@ import {
   syncAllPlays,
   type SyncSnapshot,
 } from "../lib/sync.ts";
+import { fromBase64 } from "../lib/utils.ts";
 import accountDialogCss from "../styles/account-dialog.css?inline";
 import { cssSheet, sharedStyles } from "../styles/index.ts";
+
+const SESSION_COOKIE_NAME = fromBase64("TllULVM=");
 
 interface DialogNotice {
   text: string;
@@ -484,6 +487,23 @@ export class AccountDialog extends LitElement {
             ${extStatus === "connected" ? "Update" : "Verify"}
           </button>
         </form>
+
+        <details class="token-help">
+          <summary class="token-help-summary">
+            How to find your <code>${SESSION_COOKIE_NAME}</code> value
+          </summary>
+          <ol class="token-help-steps">
+            <li>Sign in to the games site and open DevTools (<kbd>F12</kbd> or <kbd>⌘⌥I</kbd>).</li>
+            <li>
+              Go to <strong>Application</strong> (Chrome/Edge) or
+              <strong>Storage</strong> (Firefox/Safari) → <strong>Cookies</strong>.
+            </li>
+            <li>
+              Copy the <strong>Value</strong> of <code>${SESSION_COOKIE_NAME}</code> (starts with
+              <code>0^…</code>, ~150 chars), or paste a full <code>Cookie</code> header.
+            </li>
+          </ol>
+        </details>
 
         ${
           extStatus !== "disconnected"

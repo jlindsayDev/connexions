@@ -22,19 +22,27 @@ const TOKEN_VALUE_RE = /^[A-Za-z0-9^._~+/=-]{16,4096}$/;
 export interface UpstreamVerifyResult {
   valid: boolean;
   externalUserId: string | null;
+  refreshedToken?: string;
   error?: string;
 }
 
 export interface UpstreamPullResult<TState> {
   play: PlayRecord<TState> | null;
   authExpired: boolean;
+  refreshedToken?: string;
 }
 
 export interface UpstreamPushResult {
   ok: boolean;
   authExpired: boolean;
   status: number;
+  refreshedToken?: string;
   error?: string;
+}
+
+export interface UpstreamSerializeOptions {
+  timestamp?: number;
+  externalUserId?: string | null;
 }
 
 interface UpstreamWordleGameData {
@@ -80,6 +88,11 @@ interface UpstreamStateEnvelope<TData> {
   game_data?: TData;
 }
 
+interface UpstreamPostResponse {
+  version?: string;
+  player?: Record<string, unknown> | null;
+}
+
 const buildHeaders = (token: string, referer: string, saveTrigger?: string): HeadersInit => {
   const headers: Record<string, string> = {
     Cookie: `${EXT_COOKIE_KEY}=${token}`,
@@ -93,6 +106,48 @@ const buildHeaders = (token: string, referer: string, saveTrigger?: string): Hea
     headers["x-games-user-type"] = "regi";
   }
   return headers;
+};
+
+const parseNumericUserId = (externalUserId?: string | null): number | undefined => {
+  if (!externalUserId) return undefined;
+  const parsed = Number.parseInt(externalUserId, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+};
+
+const isArchivePrintDate = (printDate: string): boolean => {
+  try {
+    const todayEastern = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    return /^\d{4}-\d{2}-\d{2}$/.test(todayEastern) && printDate < todayEastern;
+  } catch {
+    return false;
+  }
+};
+
+export const extractRotatedToken = (headers: Headers, currentToken: string): string | undefined => {
+  const setCookies =
+    typeof headers.getSetCookie === "function"
+      ? headers.getSetCookie()
+      : headers.get("set-cookie")
+        ? [headers.get("set-cookie") ?? ""]
+        : [];
+
+  const prefix = `${EXT_COOKIE_KEY}=`;
+  for (const cookieHeader of setCookies) {
+    const idx = cookieHeader.indexOf(prefix);
+    if (idx < 0) continue;
+    const rest = cookieHeader.slice(idx + prefix.length);
+    const semiIdx = rest.indexOf(";");
+    const value = (semiIdx >= 0 ? rest.slice(0, semiIdx) : rest).trim();
+    if (value && value !== currentToken && TOKEN_VALUE_RE.test(value)) {
+      return value;
+    }
+  }
+  return undefined;
 };
 
 /**
@@ -135,6 +190,7 @@ export const verifyUpstreamToken = async (token: string): Promise<UpstreamVerify
       };
     }
 
+    const refreshedToken = extractRotatedToken(response.headers, token);
     const body = (await response.json().catch(() => null)) as { user_id?: string | number } | null;
     if (
       (response.status === 200 || response.status === 404) &&
@@ -145,6 +201,7 @@ export const verifyUpstreamToken = async (token: string): Promise<UpstreamVerify
       return {
         valid: true,
         externalUserId: String(body.user_id),
+        ...(refreshedToken ? { refreshedToken } : {}),
       };
     }
 
@@ -160,6 +217,117 @@ export const verifyUpstreamToken = async (token: string): Promise<UpstreamVerify
       error: err instanceof Error ? err.message : "Failed to reach external sync endpoint.",
     };
   }
+};
+
+const fetchRemoteStateTimestamp = async (
+  token: string,
+  game: "wordleV2" | "connections",
+  puzzleId: string,
+  referer: string,
+): Promise<{ timestamp: number | null; refreshedToken?: string }> => {
+  const response = await fetch(
+    `${EXT_STATE_URL}/${game}/latest?puzzle_id=${encodeURIComponent(puzzleId)}`,
+    {
+      method: "GET",
+      headers: buildHeaders(token, referer),
+    },
+  );
+  const refreshedToken = extractRotatedToken(response.headers, token);
+  if (!response.ok) {
+    return { timestamp: null, ...(refreshedToken ? { refreshedToken } : {}) };
+  }
+  const envelope = (await response.json().catch(() => null)) as { timestamp?: unknown } | null;
+  const ts =
+    typeof envelope?.timestamp === "number" && Number.isFinite(envelope.timestamp)
+      ? Math.floor(envelope.timestamp)
+      : null;
+  return { timestamp: ts, ...(refreshedToken ? { refreshedToken } : {}) };
+};
+
+const postUpstreamState = async <TData>(
+  token: string,
+  game: "wordleV2" | "connections",
+  puzzleId: string,
+  referer: string,
+  saveTrigger: string,
+  payload: UpstreamStateEnvelope<TData>,
+): Promise<UpstreamPushResult> => {
+  let activeToken = token;
+  let latestRotated: string | undefined;
+
+  const sendOnce = async (body: UpstreamStateEnvelope<TData>) => {
+    const response = await fetch(EXT_STATE_URL, {
+      method: "POST",
+      headers: buildHeaders(activeToken, referer, saveTrigger),
+      body: JSON.stringify(body),
+    });
+    const rotated = extractRotatedToken(response.headers, activeToken);
+    if (rotated) {
+      activeToken = rotated;
+      latestRotated = rotated;
+    }
+    const parsed = (await response.json().catch(() => null)) as UpstreamPostResponse | null;
+    return { response, parsed };
+  };
+
+  const first = await sendOnce(payload);
+  if (first.response.status === 401 || first.response.status === 403) {
+    return {
+      ok: false,
+      authExpired: true,
+      status: first.response.status,
+      error: "Session expired",
+    };
+  }
+
+  // The upstream endpoint silently discards writes whose timestamp is <= the stored
+  // puzzle timestamp, returning HTTP 201 with {"version":"1","player":null}.
+  // When that happens (e.g. rapid guesses in the same second or clock skew), read the
+  // remote timestamp and retry once with a strictly greater timestamp.
+  if (first.response.ok && first.parsed !== null && first.parsed.player === null) {
+    const remote = await fetchRemoteStateTimestamp(activeToken, game, puzzleId, referer);
+    if (remote.refreshedToken) {
+      activeToken = remote.refreshedToken;
+      latestRotated = remote.refreshedToken;
+    }
+    const baseTs = payload.timestamp ?? Math.floor(Date.now() / 1000);
+    const retryTs = Math.max(
+      Math.floor(Date.now() / 1000) + 1,
+      baseTs + 1,
+      remote.timestamp !== null ? remote.timestamp + 1 : 0,
+    );
+    const retry = await sendOnce({ ...payload, timestamp: retryTs });
+    if (retry.response.status === 401 || retry.response.status === 403) {
+      return {
+        ok: false,
+        authExpired: true,
+        status: retry.response.status,
+        error: "Session expired",
+      };
+    }
+    const accepted = retry.response.ok && retry.parsed?.player !== null;
+    return {
+      ok: accepted,
+      authExpired: false,
+      status: retry.response.status,
+      ...(latestRotated ? { refreshedToken: latestRotated } : {}),
+      ...(accepted
+        ? {}
+        : {
+            error: retry.response.ok
+              ? "External sync rejected stale state update."
+              : `External sync returned HTTP ${retry.response.status}`,
+          }),
+    };
+  }
+
+  return {
+    ok: first.response.ok,
+    authExpired: false,
+    status: first.response.status,
+    ...(latestRotated ? { refreshedToken: latestRotated } : {}),
+    ...(first.response.ok ? {} : { error: `External sync returned HTTP ${first.response.status}` }),
+  };
 };
 
 export const deserializeUpstreamWordleState = (
@@ -205,6 +373,7 @@ export const deserializeUpstreamWordleState = (
 export const serializeUpstreamWordleState = (
   puzzle: WordlePuzzle,
   play: PlayRecord<WordlePlayState>,
+  options?: UpstreamSerializeOptions,
 ): UpstreamStateEnvelope<UpstreamWordleGameData> => {
   const cleanGuesses = (play.state.guesses ?? [])
     .map((word) => word.trim().toLowerCase())
@@ -214,18 +383,20 @@ export const serializeUpstreamWordleState = (
   const boardState = Array.from({ length: 6 }, (_, idx) => cleanGuesses[idx] ?? "");
   const status: "IN_PROGRESS" | "WIN" | "FAIL" =
     play.status === PuzzleStatus.Completed ? (play.won ? "WIN" : "FAIL") : "IN_PROGRESS";
+  const userId = parseNumericUserId(options?.externalUserId);
 
   return {
     game: "wordleV2",
     puzzle_id: String(puzzle.id),
     print_date: puzzle.printDate,
-    timestamp: Math.floor(Date.now() / 1000),
+    timestamp: options?.timestamp ?? Math.floor(Date.now() / 1000),
     schema_version: EXT_SCHEMA_VERSION,
+    ...(userId !== undefined ? { user_id: userId } : {}),
     game_data: {
       boardState,
       currentRowIndex: cleanGuesses.length,
       hardMode: Boolean(play.state.hardMode),
-      isPlayingArchive: false,
+      isPlayingArchive: isArchivePrintDate(puzzle.printDate),
       status,
     },
   };
@@ -246,14 +417,16 @@ export const fetchUpstreamWordlePlay = async (
   if (response.status === 401 || response.status === 403) {
     return { play: null, authExpired: true };
   }
+  const refreshedToken = extractRotatedToken(response.headers, token);
   if (response.status === 404 || !response.ok) {
-    return { play: null, authExpired: false };
+    return { play: null, authExpired: false, ...(refreshedToken ? { refreshedToken } : {}) };
   }
 
   const envelope = (await response.json()) as UpstreamStateEnvelope<UpstreamWordleGameData>;
   return {
     play: deserializeUpstreamWordleState(envelope, puzzle),
     authExpired: false,
+    ...(refreshedToken ? { refreshedToken } : {}),
   };
 };
 
@@ -261,24 +434,17 @@ export const pushUpstreamWordlePlay = async (
   token: string,
   puzzle: WordlePuzzle,
   play: PlayRecord<WordlePlayState>,
+  externalUserId?: string | null,
 ): Promise<UpstreamPushResult> => {
-  const payload = serializeUpstreamWordleState(puzzle, play);
-  const response = await fetch(EXT_STATE_URL, {
-    method: "POST",
-    headers: buildHeaders(token, EXT_WORDLE_REF, "wordle/game/EVALUATE_ROW"),
-    body: JSON.stringify(payload),
-  });
-
-  if (response.status === 401 || response.status === 403) {
-    return { ok: false, authExpired: true, status: response.status, error: "Session expired" };
-  }
-
-  return {
-    ok: response.ok,
-    authExpired: false,
-    status: response.status,
-    ...(response.ok ? {} : { error: `External sync returned HTTP ${response.status}` }),
-  };
+  const payload = serializeUpstreamWordleState(puzzle, play, { externalUserId });
+  return postUpstreamState(
+    token,
+    "wordleV2",
+    String(puzzle.id),
+    EXT_WORDLE_REF,
+    "wordle/game/EVALUATE_ROW",
+    payload,
+  );
 };
 
 export const deserializeUpstreamConnectionsState = (
@@ -351,6 +517,7 @@ export const deserializeUpstreamConnectionsState = (
 export const serializeUpstreamConnectionsState = (
   puzzle: Puzzle,
   play: PlayRecord<ConnectionsPlayState>,
+  options?: UpstreamSerializeOptions,
 ): UpstreamStateEnvelope<UpstreamConnectionsGameData> => {
   const positionToLevel = new Map<number, number>();
   const categoryByLevel = new Map<number, { level: number; position: number }[]>();
@@ -402,16 +569,18 @@ export const serializeUpstreamConnectionsState = (
   const allSolved = solvedCategories.length >= puzzle.categories.length;
   const puzzleComplete = play.status === PuzzleStatus.Completed || allSolved || mistakes >= 4;
   const puzzleWon = allSolved && mistakes < 4;
+  const userId = parseNumericUserId(options?.externalUserId);
 
   return {
     game: "connections",
     puzzle_id: String(puzzle.sourceId),
     print_date: puzzle.printDate,
-    timestamp: Math.floor(Date.now() / 1000),
+    timestamp: options?.timestamp ?? Math.floor(Date.now() / 1000),
     schema_version: EXT_SCHEMA_VERSION,
+    ...(userId !== undefined ? { user_id: userId } : {}),
     game_data: {
       guesses,
-      isPlayingArchive: false,
+      isPlayingArchive: isArchivePrintDate(puzzle.printDate),
       mistakes,
       puzzleComplete,
       puzzleWon,
@@ -435,14 +604,16 @@ export const fetchUpstreamConnectionsPlay = async (
   if (response.status === 401 || response.status === 403) {
     return { play: null, authExpired: true };
   }
+  const refreshedToken = extractRotatedToken(response.headers, token);
   if (response.status === 404 || !response.ok) {
-    return { play: null, authExpired: false };
+    return { play: null, authExpired: false, ...(refreshedToken ? { refreshedToken } : {}) };
   }
 
   const envelope = (await response.json()) as UpstreamStateEnvelope<UpstreamConnectionsGameData>;
   return {
     play: deserializeUpstreamConnectionsState(envelope, puzzle),
     authExpired: false,
+    ...(refreshedToken ? { refreshedToken } : {}),
   };
 };
 
@@ -450,22 +621,15 @@ export const pushUpstreamConnectionsPlay = async (
   token: string,
   puzzle: Puzzle,
   play: PlayRecord<ConnectionsPlayState>,
+  externalUserId?: string | null,
 ): Promise<UpstreamPushResult> => {
-  const payload = serializeUpstreamConnectionsState(puzzle, play);
-  const response = await fetch(EXT_STATE_URL, {
-    method: "POST",
-    headers: buildHeaders(token, EXT_CONNECTIONS_REF, "game/makeGuess"),
-    body: JSON.stringify(payload),
-  });
-
-  if (response.status === 401 || response.status === 403) {
-    return { ok: false, authExpired: true, status: response.status, error: "Session expired" };
-  }
-
-  return {
-    ok: response.ok,
-    authExpired: false,
-    status: response.status,
-    ...(response.ok ? {} : { error: `External sync returned HTTP ${response.status}` }),
-  };
+  const payload = serializeUpstreamConnectionsState(puzzle, play, { externalUserId });
+  return postUpstreamState(
+    token,
+    "connections",
+    String(puzzle.sourceId),
+    EXT_CONNECTIONS_REF,
+    "game/makeGuess",
+    payload,
+  );
 };
